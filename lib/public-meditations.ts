@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { getApiBaseUrl } from '@/constants/oauth';
 import { getDailyPublicMeditation, mergePublicMeditations, millisecondsUntilNextMeditationDay, PublicMeditation } from './public-meditation-catalog';
 
@@ -60,13 +60,16 @@ export function usePublicMeditations() {
     const subscription = AppState.addEventListener('change', state => { if (state === 'active') refreshDay(); });
     // AppState covers native; visibility/focus also catch suspended mobile browsers.
     const onVisible = () => { if (document.visibilityState === 'visible') refreshDay(); };
-    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible);
-    if (typeof window !== 'undefined') window.addEventListener('focus', refreshDay);
+    // React Native defines window = global, without DOM event-listener methods.
+    const browserDocument = Platform.OS === 'web' && typeof document !== 'undefined' && typeof document.addEventListener === 'function' && typeof document.removeEventListener === 'function' ? document : null;
+    const browserWindow = Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.addEventListener === 'function' && typeof window.removeEventListener === 'function' ? window : null;
+    browserDocument?.addEventListener('visibilitychange', onVisible);
+    browserWindow?.addEventListener('focus', refreshDay);
     return () => {
       clearTimeout(timer);
       subscription.remove();
-      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible);
-      if (typeof window !== 'undefined') window.removeEventListener('focus', refreshDay);
+      browserDocument?.removeEventListener('visibilitychange', onVisible);
+      browserWindow?.removeEventListener('focus', refreshDay);
     };
   }, []);
 
