@@ -1,0 +1,290 @@
+[
+ {
+  "nummer": 1,
+  "name": "Reiter",
+  "bild": "Karten/01 Reiter.jpg",
+  "bedeutung": "Er steht für Bewegung, eine Nachricht und Neuigkeiten, die auf dich zukommen. Manchmal zeigt er auch: Du darfst selbst den ersten Schritt machen, statt zu warten.",
+  "einladung": "Halte heute die Augen offen für eine kleine gute Nachricht.",
+  "frage": "Auf welche Nachricht wartest du gerade?"
+ },
+ {
+  "nummer": 2,
+  "name": "Klee",
+  "bild": "Karten/02 Klee.jpg",
+  "bedeutung": "Er steht für Glück, eine Chance und kleine Freuden. Sein Glück ist oft kurz, darum lädt er dich ein, es wirklich wahrzunehmen, wenn es da ist.",
+  "einladung": "Schreib dir heute drei kleine Glücksmomente auf.",
+  "frage": "Wann hast du dich zuletzt so richtig leicht gefühlt?"
+ },
+ {
+  "nummer": 3,
+  "name": "Schiff",
+  "bild": "Karten/03 Schiff.jpg",
+  "bedeutung": "Es steht für Sehnsucht, Aufbruch und neue Wege. Es zeigt dir, dass in dir etwas weiter will, vielleicht ganz leise.",
+  "einladung": "Erlaube dir heute, von dem zu träumen, wonach du dich sehnst.",
+  "frage": "Wohin zieht es dich gerade?"
+ },
+ {
+  "nummer": 4,
+  "name": "Haus",
+  "bild": "Karten/04 Haus.jpg",
+  "bedeutung": "Es steht für Zuhause, Familie, Geborgenheit und Sicherheit. Es fragt dich auch, ob du dich in dir selbst zuhause fühlst.",
+  "einladung": "Mach dir heute einen Ort gemütlich, der nur dir gehört.",
+  "frage": "Wo fühlst du dich gerade wirklich zuhause?"
+ },
+ {
+  "nummer": 5,
+  "name": "Baum",
+  "bild": "Karten/05 Baum.jpg",
+  "bedeutung": "Er steht für Wachstum, Lebenskraft, Wurzeln und Geduld. Er erinnert dich, dass gutes Wachstum Zeit braucht, auch bei dir.",
+  "einladung": "Gönn deinem Körper heute etwas, das ihm guttut.",
+  "frage": "Was gibt dir gerade Kraft und Halt?"
+ },
+ {
+  "nummer": 6,
+  "name": "Wolken",
+  "bild": "Karten/06 Wolken.jpg",
+  "bedeutung": "Sie stehen für Unklarheit, Zweifel und Gedanken, die sich gerade nicht sortieren lassen. Doch Wolken ziehen weiter, und hinter ihnen ist der Himmel immer da.",
+  "einladung": "Du musst heute nicht alles verstehen.",
+  "frage": "Was ist gerade am unklarsten für dich?"
+ },
+ {
+  "nummer": 7,
+  "name": "Schlange",
+  "bild": "Karten/07 Schlange.jpg",
+  "bedeutung": "Sie steht für Umwege, Verstrickungen und auch für Klugheit. Manchmal zeigt sie, dass der direkte Weg gerade nicht möglich ist und du klug deinen eigenen gehen darfst.",
+  "einladung": "Achte heute darauf, wem du deine Energie gibst.",
+  "frage": "Wo fühlst du dich gerade in etwas verstrickt?"
+ },
+ {
+  "nummer": 8,
+  "name": "Sarg",
+  "bild": "Karten/08 Sarg.jpg",
+  "bedeutung": "Er steht für Abschluss, Loslassen und Wandel. Er macht keine Angst, er zeigt: Etwas darf enden, damit Neues Platz hat.",
+  "einladung": "Lass heute eine kleine Sache los, die dich schwer macht.",
+  "frage": "Was möchtest du gerade hinter dir lassen?"
+ },
+ {
+  "nummer": 9,
+  "name": "Blumen",
+  "bild": "Karten/09 Blumen.jpg",
+  "bedeutung": "Sie stehen für Freude, Wertschätzung, eine schöne Geste und ein Geschenk. Sie erinnern dich: Auch du darfst beschenkt werden.",
+  "einladung": "Nimm heute ein Kompliment einfach an, ohne es kleinzureden.",
+  "frage": "Wann hast du dich zuletzt richtig wertgeschätzt gefühlt?"
+ },
+ {
+  "nummer": 10,
+  "name": "Sense",
+  "bild": "Karten/10 Sense.jpg",
+  "bedeutung": "Sie steht für einen klaren Schnitt, eine Entscheidung und eine Grenze. Manchmal ist ein klares Nein die liebevollste Antwort, auch dir selbst gegenüber.",
+  "einladung": "Zieh heute eine kleine Grenze, die dir guttut.",
+  "frage": "Wo spürst du gerade, dass ein klarer Schnitt dran ist?"
+ },
+ {
+  "nummer": 11,
+  "name": "Ruten",
+  "bild": "Karten/11 Ruten.jpg",
+  "bedeutung": "Sie stehen für Worte, Diskussionen und Klärungsbedarf. Sie zeigen, dass etwas gesagt werden möchte, ruhig und ehrlich.",
+  "einladung": "Sag heute einen Satz, den du sonst runterschluckst.",
+  "frage": "Welches Gespräch liegt dir gerade auf dem Herzen?"
+ },
+ {
+  "nummer": 12,
+  "name": "Eulen",
+  "bild": "Karten/12 Eulen.jpg",
+  "bedeutung": "Sie stehen für Gespräche, viele Gedanken und innere Unruhe. Sie laden dich ein, deinem Kopf eine Pause zu gönnen.",
+  "einladung": "Schreib heute Abend alles auf, was dich beschäftigt, und leg den Zettel weg.",
+  "frage": "Welcher Gedanke lässt dich gerade nicht los?"
+ },
+ {
+  "nummer": 13,
+  "name": "Kind",
+  "bild": "Karten/13 Kind.jpg",
+  "bedeutung": "Es steht für Neubeginn, Vertrauen und etwas Leichtes, Spielerisches. Es erinnert dich an die Frau, die du warst, bevor du so viel tragen musstest.",
+  "einladung": "Tu heute etwas nur aus Freude, ohne Zweck.",
+  "frage": "Was hat dir als Kind am meisten Freude gemacht?"
+ },
+ {
+  "nummer": 14,
+  "name": "Fuchs",
+  "bild": "Karten/14 Fuchs.jpg",
+  "bedeutung": "Er steht für Klugheit und Vorsicht und manchmal für falschen Schein. Er lädt dich ein, genau hinzuschauen, auch bei dir: Spielst du gerade eine Rolle, die nicht zu dir passt?",
+  "einladung": "Vertrau heute deinem Bauchgefühl.",
+  "frage": "Wo bist du gerade nicht ganz du selbst?"
+ },
+ {
+  "nummer": 15,
+  "name": "Bär",
+  "bild": "Karten/15 Bär.jpg",
+  "bedeutung": "Er steht für Kraft, Stärke, Schutz und Substanz. Er erinnert dich an deine eigene Stärke, und daran, dass auch Starke beschützt werden dürfen.",
+  "einladung": "Lass dich heute einmal von jemandem unterstützen.",
+  "frage": "Wer stärkt dir gerade den Rücken?"
+ },
+ {
+  "nummer": 16,
+  "name": "Sterne",
+  "bild": "Karten/16 Sterne.jpg",
+  "bedeutung": "Sie stehen für Hoffnung, Klarheit, Ziele und Vertrauen. Sie zeigen dir: Dein Licht ist da, auch wenn es um dich herum gerade dunkel ist.",
+  "einladung": "Schreib dir heute einen Wunsch auf.",
+  "frage": "Wovon träumst du ganz heimlich?"
+ },
+ {
+  "nummer": 17,
+  "name": "Storch",
+  "bild": "Karten/17 Storch.jpg",
+  "bedeutung": "Er steht für Veränderung, eine neue Phase und positive Entwicklung. Er zeigt dir, dass sich etwas bewegt, oft schon, bevor man es sieht.",
+  "einladung": "Sei heute offen für etwas Neues.",
+  "frage": "Was möchte sich in deinem Leben gerade verändern?"
+ },
+ {
+  "nummer": 18,
+  "name": "Hund",
+  "bild": "Karten/18 Hund.jpg",
+  "bedeutung": "Er steht für Freundschaft, Treue und Vertrauen. Er erinnert dich an die Menschen, die wirklich zu dir halten, und daran, dir selbst treu zu bleiben.",
+  "einladung": "Schreib heute einem Menschen, der dir guttut.",
+  "frage": "Wer ist gerade wirklich für dich da?"
+ },
+ {
+  "nummer": 19,
+  "name": "Turm",
+  "bild": "Karten/19 Turm.jpg",
+  "bedeutung": "Er steht für Abstand, Alleinsein und Eigenständigkeit. Manchmal zeigt er auch einen guten Rückzug, in dem du bei dir ankommen darfst.",
+  "einladung": "Nimm dir heute bewusst Zeit nur für dich.",
+  "frage": "Fühlst du dich gerade eher allein oder eher frei?"
+ },
+ {
+  "nummer": 20,
+  "name": "Garten",
+  "bild": "Karten/20 Garten.jpg",
+  "bedeutung": "Er steht für Begegnung, Menschen um dich herum und Sichtbarkeit. Er lädt dich ein, dich zu zeigen, so wie du bist.",
+  "einladung": "Geh heute bewusst unter Menschen, die dir guttun.",
+  "frage": "Wo möchtest du gerne mehr gesehen werden?"
+ },
+ {
+  "nummer": 21,
+  "name": "Berg",
+  "bild": "Karten/21 Berg.jpg",
+  "bedeutung": "Er steht für ein Hindernis, eine Verzögerung und etwas, das gerade schwer wirkt. Doch jeder Berg wird Schritt für Schritt bestiegen. Du musst nicht alles auf einmal schaffen.",
+  "einladung": "Nimm dir heute nur den nächsten kleinen Schritt vor.",
+  "frage": "Was fühlt sich gerade wie ein Berg an?"
+ },
+ {
+  "nummer": 22,
+  "name": "Wege",
+  "bild": "Karten/22 Wege.jpg",
+  "bedeutung": "Sie stehen für eine Entscheidung, eine Wahl und mehrere Möglichkeiten. Sie erinnern dich: Du darfst wählen, und du darfst dir Zeit dafür lassen.",
+  "einladung": "Frag dich heute bei jeder Entscheidung, ob sie sich nach dir anfühlt.",
+  "frage": "Zwischen welchen Wegen stehst du gerade?"
+ },
+ {
+  "nummer": 23,
+  "name": "Mäuse",
+  "bild": "Karten/23 Mäuse.jpg",
+  "bedeutung": "Sie stehen für Stress und für das, was leise an dir nagt. Sie laden dich ein, hinzuschauen, wo deine Kraft gerade verloren geht.",
+  "einladung": "Streich heute eine Sache von deiner Liste, die dich nur Kraft kostet.",
+  "frage": "Was raubt dir gerade am meisten Energie?"
+ },
+ {
+  "nummer": 24,
+  "name": "Herz",
+  "bild": "Karten/24 Herz.jpg",
+  "bedeutung": "Im Lenormand steht es für Liebe, Gefühl, Zuneigung und Herzlichkeit. Heute meint es vor allem die Liebe zu dir selbst. Du gibst so viel Herz für andere.",
+  "einladung": "Schenk dir heute dieselbe Wärme.",
+  "frage": "Wann hast du dir zuletzt selbst etwas Liebevolles gesagt?"
+ },
+ {
+  "nummer": 25,
+  "name": "Ring",
+  "bild": "Karten/25 Ring.jpg",
+  "bedeutung": "Er steht für Verbindung, Bindung und ein Versprechen. Er fragt dich auch: Welches Versprechen hast du dir selbst gegeben?",
+  "einladung": "Versprich dir heute eine kleine Sache und halte sie.",
+  "frage": "Welche Verbindung tut dir gerade richtig gut?"
+ },
+ {
+  "nummer": 26,
+  "name": "Buch",
+  "bild": "Karten/26 Buch.jpg",
+  "bedeutung": "Es steht für Wissen, Verborgenes und etwas, das noch nicht ganz offen liegt. Es zeigt dir, dass in dir mehr Antworten liegen, als du denkst.",
+  "einladung": "Nimm dir heute zehn Minuten zum Schreiben, nur für dich.",
+  "frage": "Was möchtest du gerade über dich herausfinden?"
+ },
+ {
+  "nummer": 27,
+  "name": "Brief",
+  "bild": "Karten/27 Brief.jpg",
+  "bedeutung": "Er steht für eine Nachricht, eine Mitteilung und Worte, die gesagt oder geschrieben werden wollen. Vielleicht wartet ein Brief an dich selbst.",
+  "einladung": "Schreib dir heute ein paar liebevolle Zeilen.",
+  "frage": "Was würdest du dir gerade gern selbst sagen?"
+ },
+ {
+  "nummer": 28,
+  "name": "Herr",
+  "bild": "Karten/28 Herr.jpg",
+  "bedeutung": "Er steht für den Mann in deinem Leben oder für das männliche Prinzip, also Klarheit, Handeln und Struktur. Er fragt dich, wie viel Raum diese Kraft gerade in dir hat.",
+  "einladung": "Triff heute eine kleine Entscheidung ganz klar für dich.",
+  "frage": "Welche Rolle spielt gerade ein Mann in deinen Gedanken?"
+ },
+ {
+  "nummer": 29,
+  "name": "Dame",
+  "bild": "Karten/29 Dame.jpg",
+  "bedeutung": "Sie steht für dich selbst, für die Frau und das weibliche Prinzip, also Gefühl, Intuition und Empfangen. Sie lädt dich ein, dich selbst in den Mittelpunkt zu stellen.",
+  "einladung": "Frag dich heute mehrmals: Was brauche ich gerade?",
+  "frage": "Wie geht es dir gerade wirklich?"
+ },
+ {
+  "nummer": 30,
+  "name": "Lilien",
+  "bild": "Karten/30 Lilien.jpg",
+  "bedeutung": "Sie stehen für Harmonie, Frieden, Familie und innere Ruhe. Sie erinnern dich, dass echter Frieden in dir beginnt.",
+  "einladung": "Gönn dir heute einen ganz ruhigen Moment ohne Handy.",
+  "frage": "Wo findest du gerade Frieden?"
+ },
+ {
+  "nummer": 31,
+  "name": "Sonne",
+  "bild": "Karten/31 Sonne.jpg",
+  "bedeutung": "Sie steht für Lebensfreude, Energie, Erfolg und Klarheit. Sie zeigt dir dein eigenes Licht, das gesehen werden darf.",
+  "einladung": "Lass heute dein Licht leuchten, ohne dich kleinzumachen.",
+  "frage": "Was bringt dich gerade zum Strahlen?"
+ },
+ {
+  "nummer": 32,
+  "name": "Mond",
+  "bild": "Karten/32 Mond.jpg",
+  "bedeutung": "Er steht für Gefühl, Intuition, Anerkennung und Seelenthemen. Er erinnert dich: Deine Gefühle sind ein Kompass, kein Fehler.",
+  "einladung": "Hör heute bewusst auf dein Bauchgefühl.",
+  "frage": "Wofür möchtest du gerade gesehen und anerkannt werden?"
+ },
+ {
+  "nummer": 33,
+  "name": "Schlüssel",
+  "bild": "Karten/33 Schlüssel.jpg",
+  "bedeutung": "Er steht für Lösung, Durchbruch und Sicherheit. Für das, was dir gerade unklar ist, gibt es eine sichere Lösung. Sie liegt schon in dir.",
+  "einladung": "Vertrau dem, was du längst weißt.",
+  "frage": "Welche Entscheidung weißt du eigentlich schon?"
+ },
+ {
+  "nummer": 34,
+  "name": "Fische",
+  "bild": "Karten/34 Fische.jpg",
+  "bedeutung": "Sie stehen für Fülle, Fluss, Geld und spirituelle Tiefe. Sie erinnern dich, dass du Fülle verdienst, auch dann, wenn du gerade nichts leistest.",
+  "einladung": "Nimm heute etwas Gutes an, ohne es sofort zurückzugeben.",
+  "frage": "Wo darf in deinem Leben mehr Fülle fließen?"
+ },
+ {
+  "nummer": 35,
+  "name": "Anker",
+  "bild": "Karten/35 Anker.jpg",
+  "bedeutung": "Im Lenormand steht er für Arbeit und Beruf, für Halt, Stabilität und Beständigkeit. Er fragt dich: Gibt dir deine Arbeit gerade Halt, oder hältst du dich nur an ihr fest? Und er erinnert dich: Dein tiefster Halt darf in dir selbst liegen.",
+  "einladung": "Spür heute einmal nach, ob sich dein Alltag wirklich nach dir anfühlt.",
+  "frage": "Was gibt dir gerade wirklich Halt, im Beruf und im Leben?"
+ },
+ {
+  "nummer": 36,
+  "name": "Kreuz",
+  "bild": "Karten/36 Kreuz.jpg",
+  "bedeutung": "Es steht für eine Aufgabe, eine Last und auch für Glauben und Vertrauen. Es fragt dich sanft: Trägst du gerade etwas, das gar nicht deins ist?",
+  "einladung": "Leg heute innerlich eine Last ab und atme tief durch.",
+  "frage": "Was trägst du gerade, worüber du mit niemandem sprichst?"
+ }
+]

@@ -1,13 +1,15 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   View, Text, ScrollView, TouchableOpacity, StyleSheet, TextInput,
-  Alert, Platform, ActivityIndicator, Linking, Dimensions,
+  Alert, Platform, ActivityIndicator, Linking, Dimensions, AppState,
 } from "react-native";
 import { ScreenContainer } from "@/components/screen-container";
+import { Button, Copy, Page, Section } from "@/components/seelen-design";
 import { router } from "expo-router";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useFocusEffect } from "@react-navigation/native";
-import { getApiBaseUrl } from "@/constants/oauth";
+import { communityRequest, getCommunityMe, subscribeCommunitySession } from "@/lib/community-session";
+import { useFocusEffect, useIsFocused } from "@react-navigation/native";
+import { useCommunityAudio as usePremiumAudio } from "@/lib/use-community-audio";
+import { communityAudioReference, privateAudioReference } from "@/lib/community-audio";
 import Svg, { Circle, G, Text as SvgText } from "react-native-svg";
 import {
   getMoonPhaseForDate,
@@ -41,13 +43,19 @@ import {
 } from "@/lib/zyklus-tracker";
 
 const C = {
-  bg: "#FDF8F4", card: "#FFFFFF", rose: "#C4826A", roseLight: "#F9EDE8",
-  gold: "#C9A96E", goldLight: "#FAF3E7", brown: "#5C3317", brownMid: "#8B5E3C",
-  muted: "#A08070", border: "#EDD9D0", surface: "#F5EEE8",
-  purple: "#9B7CB8", purpleLight: "#F3EDF8",
-  red: "#E74C3C", green: "#27AE60", orange: "#F39C12", violet: "#8E44AD",
-  pink: "#E8A0BF", pinkLight: "#FDF0F5",
+  bg: "#F4E6E2", card: "#E6CFCA", rose: "#5B1626", roseLight: "#E6CFCA",
+  gold: "#5B1626", goldLight: "#D9BDB6", brown: "#5B1626", brownMid: "#3E0E1A",
+  muted: "#3E0E1A", border: "#D9BDB6", surface: "#F4E6E2",
+  purple: "#5B1626", purpleLight: "#E6CFCA", red: "#5B1626", green: "#3E0E1A", orange: "#D9BDB6", violet: "#3E0E1A", pink: "#5B1626", pinkLight: "#E6CFCA",
 };
+
+// Presentation only: tracker calculations and persisted values retain their original phase data.
+function phaseColor(phase: { name?: string }): string {
+  if (phase.name === "menstruation") return C.red;
+  if (phase.name === "follikel") return C.green;
+  if (phase.name === "eisprung") return C.orange;
+  return C.violet;
+}
 
 const WOCHENTAGE_KURZ = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
 const MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
@@ -65,103 +73,6 @@ interface Song {
   emoji: string;
   kategorie: string;
   verfuegbar: boolean;
-}
-
-// ── Audio-Manager (cross-platform: Web + iOS + Android) ──
-function usePremiumAudio() {
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [currentUrl, setCurrentUrl] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const audioRef = React.useRef<any>(null);
-  const intervalRef = React.useRef<any>(null);
-  const nativePlayerRef = React.useRef<any>(null);
-
-  const stop = useCallback(() => {
-    if (Platform.OS === "web" && audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.currentTime = 0;
-      audioRef.current = null;
-    }
-    if (Platform.OS !== "web" && nativePlayerRef.current) {
-      try {
-        nativePlayerRef.current.pause();
-        nativePlayerRef.current.remove();
-      } catch (e) { /* ignore */ }
-      nativePlayerRef.current = null;
-    }
-    if (intervalRef.current) clearInterval(intervalRef.current);
-    setIsPlaying(false);
-    setCurrentUrl("");
-    setCurrentTime(0);
-    setDuration(0);
-  }, []);
-
-  const play = useCallback(async (url: string) => {
-    if (currentUrl === url && isPlaying) { stop(); return; }
-    stop();
-    setLoading(true);
-    setCurrentUrl(url);
-    if (Platform.OS === "web") {
-      const audio = new Audio(url);
-      audioRef.current = audio;
-      audio.onloadedmetadata = () => { setDuration(audio.duration || 0); };
-      audio.onplay = () => { setIsPlaying(true); setLoading(false); };
-      audio.onended = () => { stop(); };
-      audio.onerror = () => { setLoading(false); stop(); };
-      intervalRef.current = setInterval(() => {
-        if (audio && !audio.paused) setCurrentTime(audio.currentTime || 0);
-      }, 500);
-      audio.play().catch(() => { setLoading(false); });
-    } else {
-      // Native (iOS/Android) using expo-audio
-      try {
-        const { createAudioPlayer, setAudioModeAsync } = require("expo-audio");
-        await setAudioModeAsync({ playsInSilentMode: true });
-        const player = createAudioPlayer({ uri: url });
-        nativePlayerRef.current = player;
-        // Listen for status changes
-        player.addListener("playbackStatusUpdate", (status: any) => {
-          if (status.isLoaded) {
-            setDuration(status.duration || 0);
-            setCurrentTime(status.currentTime || 0);
-            if (status.playing) {
-              setIsPlaying(true);
-              setLoading(false);
-            }
-            if (status.didJustFinish) {
-              stop();
-            }
-          }
-        });
-        // Poll progress as fallback
-        intervalRef.current = setInterval(() => {
-          if (nativePlayerRef.current) {
-            try {
-              setCurrentTime(nativePlayerRef.current.currentTime || 0);
-              if (nativePlayerRef.current.duration) {
-                setDuration(nativePlayerRef.current.duration);
-              }
-            } catch (e) { /* ignore */ }
-          }
-        }, 500);
-        player.play();
-        setIsPlaying(true);
-        setLoading(false);
-      } catch (e) {
-        console.error("Audio playback error:", e);
-        setLoading(false);
-        stop();
-      }
-    }
-  }, [currentUrl, isPlaying, stop]);
-
-  const progress = duration > 0 ? currentTime / duration : 0;
-
-  useEffect(() => { return () => { stop(); }; }, [stop]);
-
-  return { play, stop, isPlaying, currentUrl, loading, currentTime, duration, progress };
 }
 
 // ── Premium Mondkalender ──
@@ -214,7 +125,7 @@ function ZyklusKreis({
 }: {
   zyklusTag: number;
   zyklusLaenge: number;
-  phase: { farbe: string; emoji: string; label: string };
+  phase: { name?: string; farbe: string; emoji: string; label: string };
   mondEmoji: string;
 }) {
   const size = 220;
@@ -242,7 +153,7 @@ function ZyklusKreis({
           cx={center}
           cy={center}
           r={radius}
-          stroke={phase.farbe}
+          stroke={phaseColor(phase)}
           strokeWidth={strokeWidth}
           fill="none"
           strokeDasharray={`${circumference}`}
@@ -256,14 +167,14 @@ function ZyklusKreis({
         position: "absolute", top: 0, left: 0, right: 0, bottom: 0,
         alignItems: "center", justifyContent: "center",
       }}>
-        <Text style={{ fontSize: 38, marginBottom: 2 }}>{phase.emoji}</Text>
-        <Text style={{ fontSize: 36, fontWeight: "800", color: C.brown }}>
+        <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 38, marginBottom: 2 }}>{phase.emoji}</Text>
+        <Text style={{ fontFamily: "CormorantGaramond", fontWeight: "400", fontSize: 36, color: C.brown }}>
           Tag {zyklusTag}
         </Text>
-        <Text style={{ fontSize: 14, color: phase.farbe, fontWeight: "700", marginTop: 2 }}>
+        <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 14, color: phaseColor(phase), marginTop: 2 }}>
           {phase.label}
         </Text>
-        <Text style={{ fontSize: 18, marginTop: 4 }}>{mondEmoji}</Text>
+        <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 18, marginTop: 4 }}>{mondEmoji}</Text>
       </View>
     </View>
   );
@@ -356,7 +267,7 @@ function SymptomLogger({
               onPress={() => toggleStimmung(st.typ)}
               activeOpacity={0.7}
             >
-              <Text style={{ fontSize: 20 }}>{st.emoji}</Text>
+              <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 20 }}>{st.emoji}</Text>
               <Text style={[s.symptomChipText, isActive && { color: C.rose }]}>{st.label}</Text>
             </TouchableOpacity>
           );
@@ -378,13 +289,13 @@ function SymptomLogger({
           >
             <Text style={[
               s.energieBtnText,
-              energie === level && { color: "#FFF" },
+              energie === level && { color: C.bg },
             ]}>
               {level === "niedrig" ? "😴" : level === "mittel" ? "🙂" : "⚡"}
             </Text>
             <Text style={[
-              { fontSize: 10, color: C.muted, marginTop: 2 },
-              energie === level && { color: "#FFF" },
+              { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 10, color: C.muted, marginTop: 2 },
+              energie === level && { color: C.bg },
             ]}>
               {level}
             </Text>
@@ -400,8 +311,8 @@ function SymptomLogger({
           onPress={() => { setBlutung(undefined); setSaved(false); }}
           activeOpacity={0.7}
         >
-          <Text style={{ fontSize: 14 }}>–</Text>
-          <Text style={[s.blutungChipText, !blutung && { fontWeight: "700" }]}>Keine</Text>
+          <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 14, color: C.brown }}>–</Text>
+          <Text style={s.blutungChipText}>Keine</Text>
         </TouchableOpacity>
         {BLUTUNGS_OPTIONEN.map((opt) => {
           const isActive = blutung === opt.staerke;
@@ -412,7 +323,7 @@ function SymptomLogger({
               onPress={() => { setBlutung(opt.staerke); setSaved(false); }}
               activeOpacity={0.7}
             >
-              <Text style={{ fontSize: 14 }}>{opt.emoji}</Text>
+              <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 14 }}>{opt.emoji}</Text>
               <Text style={[s.blutungChipText, isActive && { color: C.rose }]}>{opt.label}</Text>
             </TouchableOpacity>
           );
@@ -536,16 +447,16 @@ function MonatsKalender({
               key={datumStr}
               style={[
                 s.kalenderZelle,
-                { backgroundColor: tag.phase.farbe + "15" },
+                { backgroundColor: phaseColor(tag.phase) + "15" },
                 isHeute && { borderWidth: 2, borderColor: C.rose },
-                isSelected && { backgroundColor: tag.phase.farbe + "35" },
+                isSelected && { backgroundColor: phaseColor(tag.phase) + "35" },
               ]}
               onPress={() => onDayPress(datumStr)}
               activeOpacity={0.7}
             >
               <Text style={[
                 s.kalenderZelleTag,
-                isHeute && { color: C.rose, fontWeight: "800" },
+                isHeute && { color: C.rose, },
               ]}>
                 {tag.datum.getDate()}
               </Text>
@@ -553,7 +464,7 @@ function MonatsKalender({
                 <View style={s.kalenderBlutungDot} />
               )}
               {hatSymptom && !hatBlutung && (
-                <View style={[s.kalenderSymptomDot, { backgroundColor: tag.phase.farbe }]} />
+                <View style={[s.kalenderSymptomDot, { backgroundColor: phaseColor(tag.phase) }]} />
               )}
             </TouchableOpacity>
           );
@@ -578,7 +489,44 @@ function MonatsKalender({
   );
 }
 
+/** No legacy content hook, local health-data read or player mounts before /me succeeds. */
 export default function CommunityPremiumScreen() {
+  const [authorized, setAuthorized] = useState(false);
+  const [checking, setChecking] = useState(true);
+  const focused = useIsFocused();
+  useEffect(() => subscribeCommunitySession(() => setAuthorized(false)), []);
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    let generation = 0;
+    const verify = async () => {
+      const current = ++generation;
+      setAuthorized(false); setChecking(true);
+      try { await getCommunityMe(); if (active && generation === current) setAuthorized(true); }
+      catch { if (active && generation === current) setAuthorized(false); }
+      finally { if (active && generation === current) setChecking(false); }
+    };
+    void verify();
+    const subscription = AppState.addEventListener("change", state => {
+      if (state === "active") void verify();
+      else { generation++; setAuthorized(false); }
+    });
+    const timer = setInterval(() => {
+      getCommunityMe().catch(() => { if (active) setAuthorized(false); });
+    }, 60_000);
+    return () => { active = false; clearInterval(timer); subscription.remove(); setAuthorized(false); };
+  }, []));
+  if (!focused || !authorized) return (
+    <Page><Section style={{ flexGrow: 1, justifyContent: "center", minHeight: 420 }}>
+      {checking ? <ActivityIndicator color={C.rose} /> : <>
+        <Copy style={{ textAlign: "center" }}>Dieser Bereich ist für Mitglieder.</Copy>
+        <Button title="Anmelden" onPress={() => router.replace("/(tabs)/community" as any)} />
+      </>}
+    </Section></Page>
+  );
+  return <CommunityPremiumContent />;
+}
+
+function CommunityPremiumContent() {
   const [tab, setTab] = useState<"zyklus" | "kalender" | "mondkalender" | "meditation" | "mantra">("zyklus");
   const [zyklusEinstellungen, setZyklusEinstellungen] = useState<ZyklusEinstellungen | null>(null);
   const [showSetup, setShowSetup] = useState(false);
@@ -591,6 +539,7 @@ export default function CommunityPremiumScreen() {
   const mondkalender = getPremiumMondkalender();
   const audio = usePremiumAudio();
   const [uploadedMeditationen, setUploadedMeditationen] = useState<Song[]>([]);
+  const [mantraAudioUrl, setMantraAudioUrl] = useState("");
 
   // Zyklusdaten laden
   useEffect(() => {
@@ -600,48 +549,16 @@ export default function CommunityPremiumScreen() {
     ladeAlleSymptome().then(setSymptome);
   }, []);
 
-  // Meditationen vom Server laden
-  useFocusEffect(
-    useCallback(() => {
-      const API_URL = `${getApiBaseUrl()}/api/trpc`;
-      fetch(`${API_URL}/meditations.list`)
-        .then(res => res.json())
-        .then(data => {
-          const result = data?.result?.data?.json || data?.result?.data;
-          if (Array.isArray(result) && result.length > 0) {
-            const mapped: Song[] = result.map((m: any) => ({
-              id: String(m.id),
-              titel: m.title,
-              beschreibung: m.description || "",
-              mp3Url: m.audioUrl,
-              emoji: m.emoji || "🧘‍♀️",
-              kategorie: "meditation" as const,
-              verfuegbar: true,
-            }));
-            setUploadedMeditationen(mapped);
-          } else {
-            AsyncStorage.getItem("lara_meditationen").then((localData) => {
-              if (localData) {
-                try {
-                  const all: Song[] = JSON.parse(localData);
-                  setUploadedMeditationen(all.filter(s => s.verfuegbar));
-                } catch (e) { /* ignore */ }
-              }
-            });
-          }
-        })
-        .catch(() => {
-          AsyncStorage.getItem("lara_meditationen").then((localData) => {
-            if (localData) {
-              try {
-                const all: Song[] = JSON.parse(localData);
-                setUploadedMeditationen(all.filter(s => s.verfuegbar));
-              } catch (e) { /* ignore */ }
-            }
-          });
-        });
-    }, [])
-  );
+  useEffect(() => {
+    let active = true;
+    communityRequest<any[]>("meditations.list").then(result => {
+      if (active) setUploadedMeditationen(result.map(m => ({ id: String(m.id), titel: m.title, beschreibung: m.description || "", mp3Url: communityAudioReference(m), emoji: m.emoji || "", kategorie: "meditation", verfuegbar: true })));
+    }).catch(() => { if (active) setUploadedMeditationen([]); });
+    communityRequest<{ mantraAudioUrl: string }>("meditations.premiumMedia")
+      .then(result => { if (active) setMantraAudioUrl(privateAudioReference(result.mantraAudioUrl)); })
+      .catch(() => { if (active) setMantraAudioUrl(""); });
+    return () => { active = false; audio.stop(); };
+  }, [audio.stop]);
 
   const speichern = useCallback(async () => {
     if (!setupDatum || !setupDatum.match(/^\d{4}-\d{2}-\d{2}$/)) {
@@ -684,8 +601,8 @@ export default function CommunityPremiumScreen() {
   }, [selectedDate, symptome]);
 
   return (
-    <ScreenContainer containerClassName="bg-background">
-      <View style={{ flex: 1, backgroundColor: C.bg }}>
+    <ScreenContainer containerClassName="bg-[#3E0E1A]" style={{ backgroundColor: C.bg }}>
+      <View style={s.frame}>
         {/* Header */}
         <View style={s.header}>
           <TouchableOpacity onPress={() => router.back()} style={s.backBtn} activeOpacity={0.7}>
@@ -697,7 +614,7 @@ export default function CommunityPremiumScreen() {
 
         {/* Premium Badge */}
         <View style={s.premiumBadge}>
-          <Text style={{ fontSize: 22 }}>👑</Text>
+          <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 22 }}>👑</Text>
           <View style={{ flex: 1 }}>
             <Text style={s.premiumTitle}>Inner Circle Inhalte</Text>
             <Text style={s.premiumSub}>Mondkalender · Meditationen · Mantra · Zyklus</Text>
@@ -719,7 +636,7 @@ export default function CommunityPremiumScreen() {
               onPress={() => setTab(t.key as any)}
               activeOpacity={0.8}
             >
-              <Text style={{ fontSize: 12, color: tab === t.key ? C.rose : C.muted, fontWeight: tab === t.key ? '700' : '600' }}>{t.label}</Text>
+              <Text style={{ fontFamily: "Jost", fontWeight: "400", fontSize: 12, color: tab === t.key ? C.rose : C.muted }}>{t.label}</Text>
             </TouchableOpacity>
           ))}
         </View>
@@ -732,7 +649,7 @@ export default function CommunityPremiumScreen() {
               {(!zyklusEinstellungen || showSetup) ? (
                 /* ── Setup ── */
                 <View style={s.setupCard}>
-                  <Text style={{ fontSize: 48, textAlign: "center", marginBottom: 12 }}>🌸</Text>
+                  <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 48, textAlign: "center", marginBottom: 12 }}>🌸</Text>
                   <Text style={s.setupTitle}>
                     {zyklusEinstellungen ? "Zyklusdaten anpassen" : "Dein Zyklustracker"}
                   </Text>
@@ -803,7 +720,7 @@ export default function CommunityPremiumScreen() {
                       />
 
                       {/* Spiritueller Tipp */}
-                      <View style={[s.tippCard, { borderLeftColor: heuteTag.phase.farbe }]}>
+                      <View style={[s.tippCard, { borderLeftColor: phaseColor(heuteTag.phase) }]}>
                         <Text style={s.tippTitle}>Dein Seelentipp für heute</Text>
                         <Text style={s.tippText}>{heuteTag.synchronisationTipp || heuteTag.phase.beschreibung}</Text>
                       </View>
@@ -826,9 +743,9 @@ export default function CommunityPremiumScreen() {
                       <View style={[s.syncCard, { borderColor: getSyncFarbe(heuteTag.synchronisation) + "40" }]}>
                         <View style={s.syncHeader}>
                           <View style={s.syncIcons}>
-                            <Text style={{ fontSize: 22 }}>{heuteTag.phase.emoji}</Text>
-                            <Text style={{ fontSize: 14, color: C.muted }}>⟷</Text>
-                            <Text style={{ fontSize: 22 }}>{heuteTag.mondEmoji}</Text>
+                            <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 22 }}>{heuteTag.phase.emoji}</Text>
+                            <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 14, color: C.muted }}>⟷</Text>
+                            <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 22 }}>{heuteTag.mondEmoji}</Text>
                           </View>
                           <View style={[s.syncBadge, { backgroundColor: getSyncFarbe(heuteTag.synchronisation) + "20" }]}>
                             <View style={[s.syncDot, { backgroundColor: getSyncFarbe(heuteTag.synchronisation) }]} />
@@ -852,14 +769,14 @@ export default function CommunityPremiumScreen() {
                         }}
                         activeOpacity={0.85}
                       >
-                        <Text style={{ fontSize: 22 }}>📝</Text>
+                        <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 22 }}>📝</Text>
                         <View style={{ flex: 1 }}>
                           <Text style={s.logSymptomTitle}>
                             {showSymptomLog ? "Eintrag schließen" : "Wie fühlst du dich heute?"}
                           </Text>
                           <Text style={s.logSymptomSub}>Stimmung, Energie & Symptome tracken</Text>
                         </View>
-                        <Text style={{ fontSize: 18, color: C.rose }}>{showSymptomLog ? "▲" : "▼"}</Text>
+                        <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 18, color: C.rose }}>{showSymptomLog ? "▲" : "▼"}</Text>
                       </TouchableOpacity>
 
                       {/* Symptom-Logger */}
@@ -897,7 +814,7 @@ export default function CommunityPremiumScreen() {
             <View style={s.content}>
               {!zyklusEinstellungen ? (
                 <View style={s.infoBox}>
-                  <Text style={{ fontSize: 28, marginBottom: 8 }}>📅</Text>
+                  <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 28, marginBottom: 8 }}>📅</Text>
                   <Text style={s.infoBoxTitle}>Zyklus einrichten</Text>
                   <Text style={s.infoBoxText}>
                     Richte zuerst deinen Zyklustracker ein, um den Kalender zu nutzen.
@@ -922,10 +839,10 @@ export default function CommunityPremiumScreen() {
 
                   {/* Ausgewählter Tag – Details */}
                   {selectedZyklusTag && (
-                    <View style={[s.selectedDayCard, { borderLeftColor: selectedZyklusTag.phase.farbe }]}>
+                    <View style={[s.selectedDayCard, { borderLeftColor: phaseColor(selectedZyklusTag.phase) }]}>
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 10 }}>
-                        <View style={[s.dayCircle, { backgroundColor: selectedZyklusTag.phase.farbe + "20" }]}>
-                          <Text style={{ fontSize: 22 }}>{selectedZyklusTag.phase.emoji}</Text>
+                        <View style={[s.dayCircle, { backgroundColor: phaseColor(selectedZyklusTag.phase) + "20" }]}>
+                          <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 22 }}>{selectedZyklusTag.phase.emoji}</Text>
                         </View>
                         <View style={{ flex: 1 }}>
                           <Text style={s.selectedDayTitle}>
@@ -933,11 +850,11 @@ export default function CommunityPremiumScreen() {
                               weekday: "long", day: "numeric", month: "long",
                             })}
                           </Text>
-                          <Text style={[s.selectedDayPhase, { color: selectedZyklusTag.phase.farbe }]}>
+                          <Text style={[s.selectedDayPhase, { color: phaseColor(selectedZyklusTag.phase) }]}>
                             {selectedZyklusTag.phase.label} · Tag {selectedZyklusTag.zyklusTag}
                           </Text>
                         </View>
-                        <Text style={{ fontSize: 22 }}>{selectedZyklusTag.mondEmoji}</Text>
+                        <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 22 }}>{selectedZyklusTag.mondEmoji}</Text>
                       </View>
 
                       {/* Symptome des Tages */}
@@ -978,7 +895,7 @@ export default function CommunityPremiumScreen() {
                           )}
                         </View>
                       ) : (
-                        <Text style={{ fontSize: 13, color: C.muted, fontStyle: "italic" }}>
+                        <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 13, color: C.muted, fontStyle: "italic" }}>
                           Noch keine Einträge für diesen Tag
                         </Text>
                       )}
@@ -1021,14 +938,14 @@ export default function CommunityPremiumScreen() {
                     isNeumond && s.eventCardDark,
                     event.istVergangen && { opacity: 0.5 },
                   ]}>
-                    <Text style={{ fontSize: 28, marginRight: 12 }}>{event.emoji}</Text>
+                    <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 28, marginRight: 12 }}>{event.emoji}</Text>
                     <View style={s.eventLeft}>
                       <Text style={[s.eventPhase, isVollmond && { color: C.gold }, isNeumond && { color: C.muted }]}>
                         {event.phase}
                       </Text>
                       <Text style={s.eventDatum}>{event.datum}</Text>
                       <Text style={s.eventTierkreis}>{event.tierkreis}</Text>
-                      <Text style={{ color: C.muted, fontSize: 12, marginTop: 2 }}>{event.zeit}</Text>
+                      <Text style={{ color: C.muted, fontFamily: "Jost-Light", fontWeight: "400", fontSize: 12, marginTop: 2 }}>{event.zeit}</Text>
                     </View>
                     {event.besonderheit ? (
                       <View style={[s.eventBadge, isVollmond && { backgroundColor: C.goldLight }]}>
@@ -1081,7 +998,7 @@ export default function CommunityPremiumScreen() {
                     activeOpacity={0.85}
                   >
                     <View style={s.meditationEmoji}>
-                      <Text style={{ fontSize: 28 }}>{med.emoji}</Text>
+                      <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 28 }}>{med.emoji}</Text>
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={s.meditationTitel}>{med.titel}</Text>
@@ -1089,16 +1006,16 @@ export default function CommunityPremiumScreen() {
                       {med.mp3Url && (
                         <View style={{ flexDirection: "row", gap: 6, marginTop: 4 }}>
                           <View style={{ backgroundColor: C.roseLight, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 }}>
-                            <Text style={{ fontSize: 10, color: C.rose, fontWeight: "700" }}>🎧 In-App abspielen</Text>
+                            <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 10, color: C.rose, }}>🎧 In-App abspielen</Text>
                           </View>
                         </View>
                       )}
                     </View>
-                    <View style={[{ width: 40, height: 40, borderRadius: 20, backgroundColor: C.rose, alignItems: "center", justifyContent: "center" }, isActive && audio.isPlaying && { backgroundColor: C.brown }]}>
+                    <View style={[{ width: 40, height: 40, borderRadius: 20, backgroundColor: C.rose, alignItems: "center", justifyContent: "center" }, isActive && audio.isPlaying && { backgroundColor: C.gold }]}>
                       {audio.loading && isActive ? (
-                        <ActivityIndicator size="small" color="#FFF" />
+                        <ActivityIndicator size="small" color={C.bg} />
                       ) : (
-                        <Text style={{ color: "#FFF", fontSize: 16 }}>{isActive && audio.isPlaying ? "⏸" : "▶"}</Text>
+                        <Text style={{ color: C.bg, fontFamily: "Jost-Light", fontWeight: "400", fontSize: 16 }}>{isActive && audio.isPlaying ? "⏸" : "▶"}</Text>
                       )}
                     </View>
                   </TouchableOpacity>
@@ -1106,28 +1023,20 @@ export default function CommunityPremiumScreen() {
               })}
 
               {audio.isPlaying && (
-                <View style={{ backgroundColor: C.brown, borderRadius: 12, padding: 12, marginBottom: 12, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                <View style={{ backgroundColor: C.bg, borderRadius: 12, padding: 12, marginBottom: 12, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                   <View style={{ flex: 1 }}>
-                    <Text style={{ color: "#FFF", fontSize: 12, fontWeight: "600" }}>🎧 Meditation läuft...</Text>
-                    <View style={{ height: 3, backgroundColor: "rgba(255,255,255,0.3)", borderRadius: 2, marginTop: 6, overflow: "hidden" }}>
+                    <Text style={{ color: C.brown, fontFamily: "Jost-Light", fontWeight: "400", fontSize: 12 }}>🎧 Meditation läuft...</Text>
+                    <View style={{ height: 3, backgroundColor: C.border, borderRadius: 2, marginTop: 6, overflow: "hidden" }}>
                       <View style={{ height: "100%", backgroundColor: C.gold, borderRadius: 2, width: `${audio.progress * 100}%` }} />
                     </View>
                   </View>
                   <TouchableOpacity onPress={audio.stop} style={{ marginLeft: 12 }} activeOpacity={0.7}>
-                    <Text style={{ color: C.gold, fontSize: 14, fontWeight: "700" }}>■ Stop</Text>
+                    <Text style={{ color: C.gold, fontFamily: "Jost-Light", fontWeight: "400", fontSize: 14, }}>■ Stop</Text>
                   </TouchableOpacity>
                 </View>
               )}
 
-              {uploadedMeditationen.length === 0 && (
-                <View style={s.infoBox}>
-                  <Text style={{ fontSize: 18, marginBottom: 8 }}>🎧</Text>
-                  <Text style={s.infoBoxTitle}>Meditationen werden ergänzt</Text>
-                  <Text style={s.infoBoxText}>
-                    Die Seelenplanerin arbeitet gerade an exklusiven geführten Meditationen für dich.
-                  </Text>
-                </View>
-              )}
+
             </View>
           )}
 
@@ -1137,7 +1046,7 @@ export default function CommunityPremiumScreen() {
           {tab === "mantra" && (
             <View style={s.content}>
               <View style={{ alignItems: "center", marginBottom: 20 }}>
-                <Text style={{ fontSize: 48, marginBottom: 12 }}>🕊️</Text>
+                <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 48, marginBottom: 12 }}>🕊️</Text>
                 <Text style={s.sectionTitle}>Tägliches Mantra</Text>
                 <Text style={s.sectionSub}>
                   Starte jeden Morgen mit dieser kraftvollen Affirmation. Lass die Worte tief in deine Seele sinken und spüre, wie sich deine Energie verändert.
@@ -1145,50 +1054,51 @@ export default function CommunityPremiumScreen() {
               </View>
 
               <TouchableOpacity
-                style={[s.meditationCard, audio.currentUrl === "https://files.manuscdn.com/user_upload_by_module/session_file/310519663350288528/jEDpvKWUVuUWSAfe.mp3" && { backgroundColor: C.roseLight, borderColor: C.rose }]}
-                onPress={() => audio.play("https://files.manuscdn.com/user_upload_by_module/session_file/310519663350288528/jEDpvKWUVuUWSAfe.mp3")}
+                style={[s.meditationCard, audio.currentUrl === mantraAudioUrl && { backgroundColor: C.roseLight, borderColor: C.rose }]}
+                disabled={!mantraAudioUrl}
+                onPress={() => { if (mantraAudioUrl) void audio.play(mantraAudioUrl); }}
                 activeOpacity={0.85}
               >
                 <View style={s.meditationEmoji}>
-                  <Text style={{ fontSize: 28 }}>🕊️</Text>
+                  <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 28 }}>🕊️</Text>
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={s.meditationTitel}>Morgen-Affirmation</Text>
                   <Text style={s.meditationBeschreibung}>Kraftvolle Ich-bin-Affirmationen für Glück, Fülle und innere Stärke</Text>
                   <View style={{ flexDirection: "row", gap: 6, marginTop: 4 }}>
                     <View style={{ backgroundColor: C.roseLight, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 }}>
-                      <Text style={{ fontSize: 10, color: C.rose, fontWeight: "700" }}>🎧 In-App abspielen</Text>
+                      <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 10, color: C.rose, }}>🎧 In-App abspielen</Text>
                     </View>
                     <View style={{ backgroundColor: C.goldLight, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 }}>
-                      <Text style={{ fontSize: 10, color: C.gold, fontWeight: "700" }}>10 Min</Text>
+                      <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 10, color: C.gold, }}>10 Min</Text>
                     </View>
                   </View>
                 </View>
-                <View style={[{ width: 40, height: 40, borderRadius: 20, backgroundColor: C.rose, alignItems: "center", justifyContent: "center" }, audio.currentUrl === "https://files.manuscdn.com/user_upload_by_module/session_file/310519663350288528/jEDpvKWUVuUWSAfe.mp3" && audio.isPlaying && { backgroundColor: C.brown }]}>
-                  {audio.loading && audio.currentUrl === "https://files.manuscdn.com/user_upload_by_module/session_file/310519663350288528/jEDpvKWUVuUWSAfe.mp3" ? (
-                    <ActivityIndicator size="small" color="#FFF" />
+                <View style={[{ width: 40, height: 40, borderRadius: 20, backgroundColor: C.rose, alignItems: "center", justifyContent: "center" }, audio.currentUrl === mantraAudioUrl && audio.isPlaying && { backgroundColor: C.gold }]}>
+                  {audio.loading && audio.currentUrl === mantraAudioUrl ? (
+                    <ActivityIndicator size="small" color={C.bg} />
                   ) : (
-                    <Text style={{ color: "#FFF", fontSize: 16 }}>{audio.currentUrl === "https://files.manuscdn.com/user_upload_by_module/session_file/310519663350288528/jEDpvKWUVuUWSAfe.mp3" && audio.isPlaying ? "⏸" : "▶"}</Text>
+                    <Text style={{ color: C.bg, fontFamily: "Jost-Light", fontWeight: "400", fontSize: 16 }}>{audio.currentUrl === mantraAudioUrl && audio.isPlaying ? "⏸" : "▶"}</Text>
                   )}
                 </View>
               </TouchableOpacity>
 
-              {audio.isPlaying && audio.currentUrl === "https://files.manuscdn.com/user_upload_by_module/session_file/310519663350288528/jEDpvKWUVuUWSAfe.mp3" && (
-                <View style={{ backgroundColor: C.brown, borderRadius: 12, padding: 12, marginBottom: 12, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+              {audio.isPlaying && audio.currentUrl === mantraAudioUrl && (
+                <View style={{ backgroundColor: C.bg, borderRadius: 12, padding: 12, marginBottom: 12, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                   <View style={{ flex: 1 }}>
-                    <Text style={{ color: "#FFF", fontSize: 12, fontWeight: "600" }}>🎧 Mantra läuft...</Text>
-                    <View style={{ height: 3, backgroundColor: "rgba(255,255,255,0.3)", borderRadius: 2, marginTop: 6, overflow: "hidden" }}>
+                    <Text style={{ color: C.brown, fontFamily: "Jost-Light", fontWeight: "400", fontSize: 12 }}>🎧 Mantra läuft...</Text>
+                    <View style={{ height: 3, backgroundColor: C.border, borderRadius: 2, marginTop: 6, overflow: "hidden" }}>
                       <View style={{ height: "100%", backgroundColor: C.gold, borderRadius: 2, width: `${audio.progress * 100}%` }} />
                     </View>
                   </View>
                   <TouchableOpacity onPress={audio.stop} style={{ marginLeft: 12 }} activeOpacity={0.7}>
-                    <Text style={{ color: C.gold, fontSize: 14, fontWeight: "700" }}>■ Stop</Text>
+                    <Text style={{ color: C.gold, fontFamily: "Jost-Light", fontWeight: "400", fontSize: 14, }}>■ Stop</Text>
                   </TouchableOpacity>
                 </View>
               )}
 
               <View style={s.infoBox}>
-                <Text style={{ fontSize: 18, marginBottom: 8 }}>✨</Text>
+                <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 18, marginBottom: 8 }}>✨</Text>
                 <Text style={s.infoBoxTitle}>So nutzt du das Mantra</Text>
                 <Text style={s.infoBoxText}>
                   Höre dir diese Affirmation jeden Morgen an – am besten direkt nach dem Aufwachen. Schließe die Augen, atme tief ein und lass die Worte auf dich wirken. Mit der Zeit verändert sich deine Energie spürbar.
@@ -1205,6 +1115,7 @@ export default function CommunityPremiumScreen() {
 }
 
 const s = StyleSheet.create({
+  frame: { flex: 1, width: "100%", maxWidth: 860, alignSelf: "center", backgroundColor: C.bg },
   header: {
     flexDirection: "row", alignItems: "center", justifyContent: "space-between",
     paddingHorizontal: 16, paddingTop: 16, paddingBottom: 12,
@@ -1213,8 +1124,8 @@ const s = StyleSheet.create({
     width: 40, height: 40, borderRadius: 20, backgroundColor: C.roseLight,
     alignItems: "center", justifyContent: "center",
   },
-  backIcon: { fontSize: 20, color: C.rose },
-  headerTitle: { fontSize: 18, fontWeight: "700", color: C.brown, letterSpacing: 1 },
+  backIcon: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 20, color: C.rose },
+  headerTitle: { fontFamily: "CormorantGaramond", fontWeight: "400", fontSize: 32, color: C.brown, letterSpacing: 1 },
 
   premiumBadge: {
     marginHorizontal: 16, marginBottom: 12,
@@ -1222,8 +1133,8 @@ const s = StyleSheet.create({
     flexDirection: "row", alignItems: "center", gap: 12,
     borderWidth: 1, borderColor: C.rose + "30",
   },
-  premiumTitle: { fontSize: 16, fontWeight: "700", color: C.brown },
-  premiumSub: { fontSize: 12, color: C.muted },
+  premiumTitle: { fontFamily: "CormorantGaramond", fontWeight: "400", fontSize: 25, color: C.brown },
+  premiumSub: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 12, color: C.muted },
 
   tabScrollRow: {
     paddingHorizontal: 16, gap: 8, paddingBottom: 10, flexDirection: "row",
@@ -1235,41 +1146,41 @@ const s = StyleSheet.create({
   tabActive: {
     backgroundColor: C.rose + "18", borderColor: C.rose + "50",
   },
-  tabText: { fontSize: 13, color: C.muted, fontWeight: "600" },
-  tabTextActive: { color: C.rose, fontWeight: "700" },
+  tabText: { fontFamily: "Jost", fontWeight: "400", fontSize: 13, color: C.muted, },
+  tabTextActive: { color: C.rose, },
 
   content: { paddingHorizontal: 16 },
-  sectionTitle: { fontSize: 20, fontWeight: "700", color: C.brown, marginBottom: 6 },
-  sectionSub: { fontSize: 14, color: C.muted, lineHeight: 21, marginBottom: 16 },
+  sectionTitle: { fontFamily: "CormorantGaramond", fontWeight: "400", fontSize: 30, color: C.brown, marginBottom: 6 },
+  sectionSub: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 14, color: C.muted, lineHeight: 21, marginBottom: 16 },
 
   // ── Setup ──
   setupCard: {
     backgroundColor: C.card, borderRadius: 20, padding: 24, marginBottom: 16,
     borderWidth: 1, borderColor: C.border,
   },
-  setupTitle: { fontSize: 22, fontWeight: "700", color: C.brown, marginBottom: 8, textAlign: "center" },
-  setupSub: { fontSize: 14, color: C.muted, lineHeight: 21, marginBottom: 24, textAlign: "center" },
+  setupTitle: { fontFamily: "CormorantGaramond", fontWeight: "400", fontSize: 32, color: C.brown, marginBottom: 8, textAlign: "center" },
+  setupSub: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 14, color: C.muted, lineHeight: 21, marginBottom: 24, textAlign: "center" },
   inputGroup: { marginBottom: 16 },
-  inputLabel: { fontSize: 13, fontWeight: "700", color: C.brownMid, marginBottom: 6, textTransform: "uppercase", letterSpacing: 0.5 },
+  inputLabel: { fontFamily: "Jost", fontWeight: "400", fontSize: 13, color: C.brownMid, marginBottom: 6, textTransform: "uppercase", letterSpacing: 0.5 },
   input: {
-    backgroundColor: C.surface, borderRadius: 12, padding: 14, fontSize: 16,
+    backgroundColor: C.surface, borderRadius: 12, padding: 14, fontFamily: "Jost-Light", fontWeight: "400", fontSize: 16,
     color: C.brown, borderWidth: 1, borderColor: C.border,
   },
   saveBtn: {
-    backgroundColor: C.rose, borderRadius: 14, paddingVertical: 16, alignItems: "center",
+    backgroundColor: C.rose, borderRadius: 99, paddingVertical: 16, alignItems: "center",
     marginTop: 4,
   },
-  saveBtnText: { color: "#FFF", fontSize: 16, fontWeight: "700" },
-  cancelBtn: { borderRadius: 14, paddingVertical: 12, alignItems: "center", marginTop: 8 },
-  cancelBtnText: { color: C.muted, fontSize: 14, fontWeight: "600" },
+  saveBtnText: { color: "#F4E6E2", fontFamily: "Jost", fontWeight: "400", fontSize: 16, },
+  cancelBtn: { borderRadius: 99, paddingVertical: 12, alignItems: "center", marginTop: 8 },
+  cancelBtnText: { color: "#F4E6E2", fontFamily: "Jost", fontWeight: "400", fontSize: 14, },
 
   // ── Tipp-Karte ──
   tippCard: {
     backgroundColor: C.card, borderRadius: 16, padding: 16, marginBottom: 12,
     borderWidth: 1, borderColor: C.border, borderLeftWidth: 4,
   },
-  tippTitle: { fontSize: 14, fontWeight: "700", color: C.brown, marginBottom: 6 },
-  tippText: { fontSize: 14, color: C.brownMid, lineHeight: 22 },
+  tippTitle: { fontFamily: "CormorantGaramond", fontWeight: "400", fontSize: 24, color: C.brown, marginBottom: 6 },
+  tippText: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 14, color: C.brownMid, lineHeight: 22 },
 
   // ── Schnellinfo ──
   quickInfoRow: { flexDirection: "row", gap: 10, marginBottom: 12 },
@@ -1277,9 +1188,9 @@ const s = StyleSheet.create({
     flex: 1, backgroundColor: C.card, borderRadius: 16, padding: 14,
     borderWidth: 1, borderColor: C.border, alignItems: "center",
   },
-  quickInfoEmoji: { fontSize: 22, marginBottom: 6 },
-  quickInfoLabel: { fontSize: 11, color: C.muted, fontWeight: "600", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 4 },
-  quickInfoValue: { fontSize: 14, fontWeight: "700", color: C.brown, textAlign: "center" },
+  quickInfoEmoji: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 22, marginBottom: 6 },
+  quickInfoLabel: { fontFamily: "Jost", fontWeight: "400", fontSize: 11, color: C.muted, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 4 },
+  quickInfoValue: { fontFamily: "Jost", fontWeight: "400", fontSize: 14, color: C.brown, textAlign: "center" },
 
   // ── Sync-Karte ──
   syncCard: {
@@ -1293,9 +1204,9 @@ const s = StyleSheet.create({
     borderRadius: 10, paddingHorizontal: 10, paddingVertical: 5,
   },
   syncDot: { width: 8, height: 8, borderRadius: 4 },
-  syncBadgeText: { fontSize: 12, fontWeight: "700" },
-  syncTitle: { fontSize: 16, fontWeight: "700", color: C.brown, marginBottom: 6 },
-  syncTipp: { fontSize: 14, color: C.brownMid, lineHeight: 21 },
+  syncBadgeText: { fontFamily: "Jost", fontWeight: "400", fontSize: 12, },
+  syncTitle: { fontFamily: "CormorantGaramond", fontWeight: "400", fontSize: 25, color: C.brown, marginBottom: 6 },
+  syncTipp: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 14, color: C.brownMid, lineHeight: 21 },
 
   // ── Symptom-Logging Button ──
   logSymptomBtn: {
@@ -1303,8 +1214,8 @@ const s = StyleSheet.create({
     backgroundColor: C.roseLight, borderRadius: 16, padding: 16, marginBottom: 12,
     borderWidth: 1, borderColor: C.rose + "30",
   },
-  logSymptomTitle: { fontSize: 15, fontWeight: "700", color: C.brown },
-  logSymptomSub: { fontSize: 12, color: C.muted, marginTop: 2 },
+  logSymptomTitle: { fontFamily: "CormorantGaramond", fontWeight: "400", fontSize: 23, color: C.brown },
+  logSymptomSub: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 12, color: C.muted, marginTop: 2 },
 
   // ── Symptom-Container ──
   symptomContainer: {
@@ -1312,7 +1223,7 @@ const s = StyleSheet.create({
     borderWidth: 1, borderColor: C.border,
   },
   symptomSectionTitle: {
-    fontSize: 15, fontWeight: "700", color: C.brown, marginBottom: 10, marginTop: 8,
+    fontFamily: "CormorantGaramond", fontWeight: "400", fontSize: 24, color: C.brown, marginBottom: 10, marginTop: 8,
   },
   symptomGrid: {
     flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 8,
@@ -1322,12 +1233,12 @@ const s = StyleSheet.create({
     paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20,
     backgroundColor: C.surface, borderWidth: 1, borderColor: C.border,
   },
-  symptomChipText: { fontSize: 13, color: C.brownMid, fontWeight: "600" },
+  symptomChipText: { fontFamily: "Jost", fontWeight: "400", fontSize: 13, color: C.brownMid, },
   symptomChipSmall: {
     paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16,
     backgroundColor: C.surface, borderWidth: 1, borderColor: C.border,
   },
-  symptomChipSmallText: { fontSize: 12, color: C.brownMid, fontWeight: "600" },
+  symptomChipSmallText: { fontFamily: "Jost", fontWeight: "400", fontSize: 12, color: C.brownMid, },
 
   // ── Energie ──
   energieRow: { flexDirection: "row", gap: 8, marginBottom: 8 },
@@ -1335,7 +1246,7 @@ const s = StyleSheet.create({
     flex: 1, alignItems: "center", paddingVertical: 10, borderRadius: 12,
     backgroundColor: C.surface, borderWidth: 1, borderColor: C.border,
   },
-  energieBtnText: { fontSize: 20 },
+  energieBtnText: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 20 },
 
   // ── Blutung ──
   blutungRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 8 },
@@ -1344,27 +1255,27 @@ const s = StyleSheet.create({
     paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16,
     backgroundColor: C.surface, borderWidth: 1, borderColor: C.border,
   },
-  blutungChipText: { fontSize: 12, color: C.brownMid, fontWeight: "600" },
+  blutungChipText: { fontFamily: "Jost", fontWeight: "400", fontSize: 12, color: C.brownMid, },
 
   // ── Notiz ──
   notizInput: {
-    backgroundColor: C.surface, borderRadius: 12, padding: 14, fontSize: 14,
+    backgroundColor: C.surface, borderRadius: 12, padding: 14, fontFamily: "Jost-Light", fontWeight: "400", fontSize: 14,
     color: C.brown, borderWidth: 1, borderColor: C.border,
     minHeight: 80, textAlignVertical: "top", marginBottom: 12,
   },
 
   // ── Save Symptom ──
   saveSymptomBtn: {
-    backgroundColor: C.rose, borderRadius: 14, paddingVertical: 14, alignItems: "center",
+    backgroundColor: C.rose, borderRadius: 99, paddingVertical: 14, alignItems: "center",
   },
-  saveSymptomBtnText: { color: "#FFF", fontSize: 15, fontWeight: "700" },
+  saveSymptomBtnText: { color: "#F4E6E2", fontFamily: "Jost", fontWeight: "400", fontSize: 15, },
 
   // ── Edit Button ──
   editBtn: {
-    borderRadius: 14, paddingVertical: 14, alignItems: "center",
+    borderRadius: 99, paddingVertical: 14, alignItems: "center",
     borderWidth: 1, borderColor: C.border, marginTop: 8, marginBottom: 8,
   },
-  editBtnText: { color: C.rose, fontSize: 14, fontWeight: "700" },
+  editBtnText: { color: "#F4E6E2", fontFamily: "Jost", fontWeight: "400", fontSize: 14, },
 
   // ── Kalender ──
   kalenderContainer: {
@@ -1375,19 +1286,18 @@ const s = StyleSheet.create({
     flexDirection: "row", alignItems: "center", justifyContent: "space-between",
     marginBottom: 16,
   },
-  kalenderNavBtn: { fontSize: 28, color: C.rose, fontWeight: "700", paddingHorizontal: 12 },
-  kalenderMonatLabel: { fontSize: 18, fontWeight: "700", color: C.brown },
+  kalenderNavBtn: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 28, color: C.rose, paddingHorizontal: 12 },
+  kalenderMonatLabel: { fontFamily: "CormorantGaramond", fontWeight: "400", fontSize: 28, color: C.brown },
   kalenderWochenRow: { flexDirection: "row", marginBottom: 8 },
   kalenderWochenTag: {
-    flex: 1, textAlign: "center", fontSize: 12, fontWeight: "700",
-    color: C.muted, textTransform: "uppercase",
+    flex: 1, textAlign: "center", fontFamily: "Jost", fontWeight: "400", fontSize: 12, color: C.muted, textTransform: "uppercase",
   },
   kalenderGrid: { flexDirection: "row", flexWrap: "wrap" },
   kalenderZelle: {
     width: `${100 / 7}%`, aspectRatio: 1, alignItems: "center", justifyContent: "center",
     borderRadius: 8, marginBottom: 2,
   },
-  kalenderZelleTag: { fontSize: 14, fontWeight: "600", color: C.brown },
+  kalenderZelleTag: { fontFamily: "Jost", fontWeight: "400", fontSize: 14, color: C.brown },
   kalenderBlutungDot: {
     width: 6, height: 6, borderRadius: 3, backgroundColor: C.red,
     position: "absolute", bottom: 4,
@@ -1402,7 +1312,7 @@ const s = StyleSheet.create({
   },
   legendeItem: { flexDirection: "row", alignItems: "center", gap: 4 },
   legendeFarbDot: { width: 10, height: 10, borderRadius: 5 },
-  legendeItemText: { fontSize: 11, color: C.muted, fontWeight: "600" },
+  legendeItemText: { fontFamily: "Jost", fontWeight: "400", fontSize: 11, color: C.muted, },
 
   // ── Selected Day ──
   selectedDayCard: {
@@ -1412,18 +1322,18 @@ const s = StyleSheet.create({
   dayCircle: {
     width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center",
   },
-  selectedDayTitle: { fontSize: 15, fontWeight: "700", color: C.brown },
-  selectedDayPhase: { fontSize: 13, fontWeight: "600", marginTop: 2 },
+  selectedDayTitle: { fontFamily: "CormorantGaramond", fontWeight: "400", fontSize: 24, color: C.brown },
+  selectedDayPhase: { fontFamily: "Jost", fontWeight: "400", fontSize: 13, marginTop: 2 },
   daySymptomSummary: { marginTop: 8 },
   daySymptomRow: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 4 },
-  daySymptomLabel: { fontSize: 12, color: C.muted, fontWeight: "600", width: 70 },
-  daySymptomValue: { fontSize: 13, color: C.brown, flex: 1 },
-  dayNotiz: { fontSize: 13, color: C.brownMid, fontStyle: "italic", marginTop: 6, lineHeight: 19 },
+  daySymptomLabel: { fontFamily: "Jost", fontWeight: "400", fontSize: 12, color: C.muted, width: 70 },
+  daySymptomValue: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 13, color: C.brown, flex: 1 },
+  dayNotiz: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 13, color: C.brownMid, fontStyle: "italic", marginTop: 6, lineHeight: 19 },
   logDayBtn: {
-    backgroundColor: C.roseLight, borderRadius: 10, paddingVertical: 10, alignItems: "center",
+    backgroundColor: C.roseLight, borderRadius: 99, paddingVertical: 10, alignItems: "center",
     marginTop: 10, borderWidth: 1, borderColor: C.rose + "30",
   },
-  logDayBtnText: { fontSize: 13, fontWeight: "700", color: C.rose },
+  logDayBtnText: { fontFamily: "Jost", fontWeight: "400", fontSize: 13, color: "#F4E6E2" },
 
   // ── Mondkalender Events ──
   eventCard: {
@@ -1431,29 +1341,29 @@ const s = StyleSheet.create({
     borderWidth: 1, borderColor: C.border, flexDirection: "row", alignItems: "center",
     justifyContent: "space-between",
   },
-  eventCardGold: { backgroundColor: C.goldLight, borderColor: "#E8D5B0" },
+  eventCardGold: { backgroundColor: C.goldLight, borderColor: C.gold + "40" },
   eventCardDark: { backgroundColor: C.surface },
   eventLeft: { flex: 1 },
-  eventPhase: { fontSize: 15, fontWeight: "700", color: C.brown, marginBottom: 2 },
-  eventDatum: { fontSize: 13, color: C.brownMid },
-  eventTierkreis: { fontSize: 12, color: C.muted, marginTop: 2 },
+  eventPhase: { fontFamily: "CormorantGaramond", fontWeight: "400", fontSize: 24, color: C.brown, marginBottom: 2 },
+  eventDatum: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 13, color: C.brownMid },
+  eventTierkreis: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 12, color: C.muted, marginTop: 2 },
   eventBadge: { backgroundColor: C.roseLight, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, maxWidth: 140 },
-  eventBadgeText: { fontSize: 10, fontWeight: "700", color: C.rose, textAlign: "center" },
+  eventBadgeText: { fontFamily: "Jost", fontWeight: "400", fontSize: 10, color: C.rose, textAlign: "center" },
 
   highlightCard: {
     backgroundColor: C.goldLight, borderRadius: 16, padding: 18, marginTop: 8, marginBottom: 8,
-    borderWidth: 1, borderColor: "#E8D5B0", alignItems: "center",
+    borderWidth: 1, borderColor: C.gold + "40", alignItems: "center",
   },
-  highlightTitle: { fontSize: 13, fontWeight: "700", color: C.gold, letterSpacing: 1, marginBottom: 4, textTransform: "uppercase" },
-  highlightDate: { fontSize: 17, fontWeight: "700", color: C.brown, textAlign: "center" },
+  highlightTitle: { fontFamily: "Jost", fontWeight: "400", fontSize: 13, color: C.gold, letterSpacing: 1, marginBottom: 4, textTransform: "uppercase" },
+  highlightDate: { fontFamily: "CormorantGaramond", fontWeight: "400", fontSize: 26, color: C.brown, textAlign: "center" },
 
   // ── Info Box ──
   infoBox: {
     backgroundColor: C.roseLight, borderRadius: 16, padding: 18, marginTop: 12,
     borderWidth: 1, borderColor: C.rose + "30", alignItems: "center",
   },
-  infoBoxTitle: { fontSize: 15, fontWeight: "700", color: C.brown, marginBottom: 6, textAlign: "center" },
-  infoBoxText: { fontSize: 13, color: C.brownMid, lineHeight: 20, textAlign: "center" },
+  infoBoxTitle: { fontFamily: "CormorantGaramond", fontWeight: "400", fontSize: 24, color: C.brown, marginBottom: 6, textAlign: "center" },
+  infoBoxText: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 13, color: C.brownMid, lineHeight: 20, textAlign: "center" },
 
   // ── Meditationen ──
   meditationCard: {
@@ -1465,6 +1375,6 @@ const s = StyleSheet.create({
     width: 52, height: 52, borderRadius: 26, backgroundColor: C.roseLight,
     alignItems: "center", justifyContent: "center", marginRight: 14,
   },
-  meditationTitel: { fontSize: 15, fontWeight: "700", color: C.brown },
-  meditationBeschreibung: { fontSize: 12, color: C.muted, marginTop: 2, lineHeight: 17 },
+  meditationTitel: { fontFamily: "CormorantGaramond", fontWeight: "400", fontSize: 24, color: C.brown },
+  meditationBeschreibung: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 12, color: C.muted, marginTop: 2, lineHeight: 17 },
 });

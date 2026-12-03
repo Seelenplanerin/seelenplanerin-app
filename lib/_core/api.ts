@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
-import { getApiBaseUrl } from "@/constants/oauth";
+import { getApiBaseUrl, OAUTH_PENDING_KEY } from "@/constants/oauth";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Auth from "./auth";
 
 type ApiResponse<T> = {
@@ -37,7 +38,7 @@ export async function apiCall<T>(endpoint: string, options: RequestInit = {}): P
   const cleanBaseUrl = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
   const cleanEndpoint = endpoint.startsWith("/") ? endpoint : `/${endpoint}`;
   const url = baseUrl ? `${cleanBaseUrl}${cleanEndpoint}` : endpoint;
-  console.log("[API] Full URL:", url);
+  // Do not log authentication URLs.
 
   try {
     console.log("[API] Making request...");
@@ -48,18 +49,17 @@ export async function apiCall<T>(endpoint: string, options: RequestInit = {}): P
     });
 
     console.log("[API] Response status:", response.status, response.statusText);
-    const responseHeaders = Object.fromEntries(response.headers.entries());
-    console.log("[API] Response headers:", responseHeaders);
+
 
     // Check if Set-Cookie header is present (cookies are automatically handled in React Native)
     const setCookie = response.headers.get("Set-Cookie");
     if (setCookie) {
-      console.log("[API] Set-Cookie header received:", setCookie);
+      // Cookie values must not be logged.
     }
 
     if (!response.ok) {
       const errorText = await response.text();
-      console.error("[API] Error response:", errorText);
+      // Error bodies may contain sensitive upstream details.
       let errorMessage = errorText;
       try {
         const errorJson = JSON.parse(errorText);
@@ -95,27 +95,16 @@ export async function exchangeOAuthCode(
   code: string,
   state: string,
 ): Promise<{ sessionToken: string; user: any }> {
-  console.log("[API] exchangeOAuthCode called");
-  // Use GET with query params
-  const params = new URLSearchParams({ code, state });
-  const endpoint = `/api/oauth/mobile?${params.toString()}`;
-  console.log("[API] Calling OAuth mobile endpoint:", endpoint);
-  const result = await apiCall<{ app_session_id: string; user: any }>(endpoint);
-
-  // Convert app_session_id to sessionToken for compatibility
-  const sessionToken = result.app_session_id;
-  console.log("[API] OAuth exchange result:", {
-    hasSessionToken: !!sessionToken,
-    hasUser: !!result.user,
-    sessionToken: sessionToken ? `${sessionToken.substring(0, 50)}...` : null,
+  const raw = await AsyncStorage.getItem(OAUTH_PENDING_KEY);
+  await AsyncStorage.removeItem(OAUTH_PENDING_KEY);
+  let pending;
+  try { pending = raw ? JSON.parse(raw) : null; } catch { pending = null; }
+  if (!pending || pending.state !== state || typeof pending.verifier !== "string" || pending.expires <= Date.now()) throw new Error("Anmeldestart fehlt oder ist abgelaufen");
+  const result = await apiCall<{ app_session_id: string; user: any }>("/api/oauth/mobile", {
+    method: "POST", body: JSON.stringify({ code, state, verifier: pending.verifier }),
   });
-
-  return {
-    sessionToken,
-    user: result.user,
-  };
+  return { sessionToken: result.app_session_id, user: result.user };
 }
-
 // Logout
 export async function logout(): Promise<void> {
   await apiCall<void>("/api/auth/logout", {

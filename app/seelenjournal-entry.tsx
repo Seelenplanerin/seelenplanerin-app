@@ -160,7 +160,7 @@ export default function SeelenjournalEntryScreen() {
               {images.map((img) => (
                 <View key={img.id} style={s.imageContainer}>
                   <Image
-                    source={{ uri: img.url }}
+                    source={{ uri: new URL(img.url, getApiBaseUrl() || (Platform.OS === "web" ? window.location.origin : "https://www.app.dieseelenplanerin.de")).toString() }}
                     style={{ width: width - 64, height: (width - 64) * 0.75, borderRadius: 12 }}
                     contentFit="contain"
                   />
@@ -176,7 +176,7 @@ export default function SeelenjournalEntryScreen() {
               <Text style={s.sectionTitle}>📄 Dokumente</Text>
               {pdfs.map((pdf) => {
                 const apiBase = getApiBaseUrl();
-                const pdfUrl = `${apiBase}/api/seelenjournal/download/${pdf.id}`;
+                const pdfUrl = new URL(pdf.url, apiBase || (Platform.OS === "web" ? window.location.origin : "https://www.app.dieseelenplanerin.de")).toString();
                 return (
                   <View key={pdf.id} style={s.pdfCard}>
                     <View style={s.pdfInfo}>

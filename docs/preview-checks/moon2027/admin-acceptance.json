@@ -1,0 +1,17 @@
+{
+  "base": "https://8081-ia4qzma8m5vxkwvxkb6r2-64b733ed.us5.manus.computer",
+  "admin": [
+    {
+      "spoofedLocalFlags": false,
+      "serverPasswordRequired": true,
+      "dashboardNotMounted": true
+    },
+    {
+      "spoofedLocalFlags": true,
+      "serverPasswordRequired": true,
+      "dashboardNotMounted": true
+    }
+  ],
+  "errors": [],
+  "liveChanges": false
+}

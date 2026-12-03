@@ -2,6 +2,8 @@ import { getSessionToken } from "./_core/auth";
 import { withRequestTimeout } from "./request-timeout";
 
 let rauhAdminToken: string | null = null;
+// The existing secure admin session is memory-only; do not invent local role flags.
+export function getRauhAdminToken(): string | null { return rauhAdminToken; }
 export function clearRauhAdminSession() { rauhAdminToken = null; }
 export async function loginRauhAdmin(baseUrl: string, password: string): Promise<void> {
   clearRauhAdminSession();

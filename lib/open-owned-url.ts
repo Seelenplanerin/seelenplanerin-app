@@ -1,5 +1,4 @@
 import { Alert, Linking, Platform } from "react-native";
-import * as WebBrowser from "expo-web-browser";
 
 import { getOwnedSeelenplanerinUrl } from "@/lib/link-security";
 
@@ -17,11 +16,9 @@ export async function openSeelenplanerinUrl(value: string): Promise<boolean> {
 
   try {
     if (Platform.OS !== "web") {
-      await WebBrowser.openBrowserAsync(safeUrl, {
-        presentationStyle: WebBrowser.WebBrowserPresentationStyle.FULL_SCREEN,
-        controlsColor: "#C4897B",
-        toolbarColor: "#FFF8F5",
-      });
+      await Linking.openURL(safeUrl);
+    } else if (typeof window !== "undefined") {
+      window.open(safeUrl, "_blank", "noopener,noreferrer");
     } else {
       await Linking.openURL(safeUrl);
     }

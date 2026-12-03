@@ -1,0 +1,21 @@
+{
+  "home": "/",
+  "allowedExact": [
+    "/", "/seelenplan", "/lara", "/ich",
+    "/mond", "/rituale", "/journal", "/journal/write",
+    "/deine-karte", "/meditation", "/einzelsessions",
+    "/seelenakademie", "/buchen",
+    "/community", "/community-premium",
+    "/admin", "/oauth/callback",
+    "/benachrichtigungen", "/nachrichten", "/impressum",
+    "/seelenjournal", "/seelenjournal-admin", "/seelenjournal-entry",
+    "/seelenjournal-kundin", "/seelenjournal-login", "/seelenjournal-messages"
+  ],
+  "allowedDynamic": ["/angebot/[id]", "/ritual-original/[id]", "/rituale/[slug]", "/ritual-2027/[id]"],
+  "hiddenRoots": [
+    "/runen", "/runen-screen", "/content", "/entdecken", "/favoriten",
+    "/aura", "/musik", "/seelenlegung", "/shop",
+    "/heilstein-quiz", "/kerzen-quiz", "/mondtyp-quiz", "/runen-quiz",
+    "/raunaechte", "/raunaechte-tag", "/onboarding", "/dev"
+  ]
+}

@@ -1,0 +1,16 @@
+[
+  {
+    "name": "Mut-zur-Veraenderung.m4a",
+    "sha256": "a3b3f6b080028f2fab3bca5b5762bf086ea9de40db29ccffaee4194696c63198",
+    "byteIdentical": true,
+    "webCopies": 1,
+    "exportPath": "web-dist/assets/assets/audio/meditations/Mut-zur-Veraenderung.2ff28c497ad20c15c88c198b92d95138.m4a"
+  },
+  {
+    "name": "Selbstliebe.m4a",
+    "sha256": "542e7481eaba4e93530cc11fa459c28c9bd4503903c84069c65a175eac29fcfe",
+    "byteIdentical": true,
+    "webCopies": 1,
+    "exportPath": "web-dist/assets/assets/audio/meditations/Selbstliebe.12fca8c46e8638325f95849bdd8c3d45.m4a"
+  }
+]

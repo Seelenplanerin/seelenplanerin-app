@@ -1,0 +1,241 @@
+{
+  "K": {
+    "baum": [
+      "Baum",
+      "Wachstum braucht Wurzeln und Zeit. Auch deins.",
+      "Was gibt dir gerade Kraft und Halt?",
+      "[EINGEBETTETES BILD]"
+    ],
+    "wege": [
+      "Wege",
+      "Du stehst vor einer Wahl. Du darfst wählen, und du darfst dir Zeit dafür lassen.",
+      "Zwischen welchen Wegen stehst du gerade?",
+      "[EINGEBETTETES BILD]"
+    ],
+    "herz": [
+      "Herz",
+      "Es meint vor allem die Liebe zu dir selbst. Du gibst so viel Herz für andere.",
+      "Wann hast du dir zuletzt selbst etwas Liebevolles gesagt?",
+      "[EINGEBETTETES BILD]"
+    ],
+    "sonne": [
+      "Sonne",
+      "Dein eigenes Licht darf gesehen werden, ohne dass du dich kleinmachst.",
+      "Was bringt dich gerade zum Strahlen?",
+      "[EINGEBETTETES BILD]"
+    ],
+    "schluessel": [
+      "Schlüssel",
+      "Für das, was dir gerade unklar ist, liegt die Lösung schon in dir.",
+      "Welche Entscheidung weißt du eigentlich schon?",
+      "[EINGEBETTETES BILD]"
+    ],
+    "anker": [
+      "Anker",
+      "Er steht für Arbeit und Halt. Hält dich deine Arbeit, oder hältst du dich nur an ihr fest?",
+      "Was gibt dir wirklich Halt?",
+      "[EINGEBETTETES BILD]"
+    ]
+  },
+  "F": [
+    [
+      "ort",
+      "Wo verlierst du dich gerade am meisten?",
+      [
+        [
+          "liebe",
+          "In der Liebe"
+        ],
+        [
+          "arbeit",
+          "In meiner Arbeit oder meinem Business"
+        ],
+        [
+          "familie",
+          "In der Familie"
+        ],
+        [
+          "ich",
+          "Ich spüre mich selbst kaum noch"
+        ]
+      ]
+    ],
+    [
+      "nacht",
+      "22:47 Uhr. Alle schlafen. Woran denkst du?",
+      [
+        [
+          "er",
+          "An eine Nachricht, die nicht kommt"
+        ],
+        [
+          "liste",
+          "An alles, was ich nicht geschafft habe"
+        ],
+        [
+          "andere",
+          "Ob es den anderen gut geht"
+        ],
+        [
+          "mehr",
+          "Dass da mehr in mir ist"
+        ]
+      ]
+    ],
+    [
+      "schutz",
+      "Was tust du, wenn dir etwas wirklich wichtig ist?",
+      [
+        [
+          "geben",
+          "Ich gebe noch mehr"
+        ],
+        [
+          "anpassen",
+          "Ich passe mich an"
+        ],
+        [
+          "rueckzug",
+          "Ich ziehe mich zurück"
+        ],
+        [
+          "allein",
+          "Ich mache es lieber allein"
+        ]
+      ]
+    ],
+    [
+      "gabe",
+      "Wofür kommen Menschen zu dir?",
+      [
+        [
+          "zuhoeren",
+          "Weil ich wirklich zuhöre"
+        ],
+        [
+          "ideen",
+          "Weil ich Ideen habe"
+        ],
+        [
+          "ordnung",
+          "Weil ich Ordnung ins Chaos bringe"
+        ],
+        [
+          "gespuer",
+          "Weil ich spüre, was los ist"
+        ]
+      ]
+    ],
+    [
+      "eigenes",
+      "Gibt es etwas Eigenes in deinem Leben, ein Business oder eine Idee?",
+      [
+        [
+          "nein",
+          "Nein, gerade geht es um mich"
+        ],
+        [
+          "idee",
+          "Ja, eine Idee, die schon lange wartet"
+        ],
+        [
+          "hakt",
+          "Ja, aber es läuft nicht so, wie ich es mir wünsche"
+        ],
+        [
+          "voll",
+          "Ja, es läuft, aber ich mache alles allein"
+        ]
+      ]
+    ],
+    [
+      "karte",
+      "Zieh eine Karte, ohne nachzudenken.",
+      null
+    ]
+  ],
+  "ORT": {
+    "liebe": "Du wartest auf ein Zeichen von jemand anderem und vergisst dabei deins. Je stiller es dort wird, desto lauter wird die Frage, ob du genug bist.",
+    "arbeit": "Du trägst Verantwortung, bis abends nichts mehr von dir übrig ist. Nach außen läuft es. Innen fragst du dich, wofür.",
+    "familie": "Du weißt genau, was alle brauchen. Nur bei der Frage, was du brauchst, wird es still.",
+    "ich": "Du funktionierst. Aber irgendwo zwischen allen Rollen ist das Gefühl für dich selbst leiser geworden."
+  },
+  "NACHT": {
+    "er": "Dass dich abends eine Nachricht wach hält, ist keine Schwäche. Ein Teil von dir wünscht sich, gewählt zu werden.",
+    "liste": "Dass dich die Liste wach hält, zeigt, wie viel du trägst. Und wie selten jemand fragt, ob es zu viel ist.",
+    "andere": "Dass du selbst nachts noch an die anderen denkst, zeigt dein großes Herz. Es darf auch für dich schlagen.",
+    "mehr": "Dass du nachts dieses Mehr spürst, ist kein Zufall. Es meldet sich, wenn es endlich ruhig genug ist."
+  },
+  "SCH": {
+    "geben": [
+      "Dein Muster: noch mehr geben.",
+      "Du hoffst, dass dein Geben irgendwann zurückkommt. Früher hat dir das Nähe gesichert. Heute kostet es dich Kraft.",
+      "geliebt werden",
+      "mich zu verausgaben"
+    ],
+    "anpassen": [
+      "Dein Muster: dich anpassen.",
+      "Du spürst sofort, wie du sein musst, damit es passt. Das hat dich einmal beschützt. Heute weiß niemand mehr, wer du wirklich bist.",
+      "zeigen, wer ich bin",
+      "mich kleiner zu machen"
+    ],
+    "rueckzug": [
+      "Dein Muster: dich zurückziehen.",
+      "Bevor dir etwas wehtun kann, gehst du einen Schritt weg. Das war klug. Heute hält es auch das Schöne auf Abstand.",
+      "mich zeigen",
+      "vorher sicher sein zu müssen"
+    ],
+    "allein": [
+      "Dein Muster: alles allein machen.",
+      "Du verlässt dich am liebsten auf dich. Das hat dich stark gemacht. Und müde.",
+      "mir helfen lassen",
+      "alles allein zu tragen"
+    ]
+  },
+  "G": {
+    "zuhoeren": [
+      "Du hörst, was andere nicht sagen.",
+      "Menschen fühlen sich bei dir verstanden. Das ist kein nettes Extra, das ist deine Gabe."
+    ],
+    "ideen": [
+      "Du siehst Wege, wo andere Wände sehen.",
+      "In dir entsteht ständig Neues. Was dir fehlt, ist selten die Idee, sondern die Erlaubnis."
+    ],
+    "ordnung": [
+      "Du bringst Ruhe ins Chaos.",
+      "Wo du bist, wird es klarer. Nur dein eigenes Durcheinander hebst du dir bis zuletzt auf."
+    ],
+    "gespuer": [
+      "Du spürst, bevor du weißt.",
+      "Dein Gespür ist fein und meistens richtig. Der schwerste Schritt ist, ihm zu glauben."
+    ]
+  },
+  "TAG": {
+    "liebe": "Warte heute bei einer Nachricht bewusst zehn Minuten, bevor du antwortest. Spür, was du wirklich sagen willst.",
+    "arbeit": "Streich heute eine Aufgabe, die niemand vermissen würde.",
+    "familie": "Sag heute einmal: „Ich brauche gerade zehn Minuten für mich.“",
+    "ich": "Leg heute dreimal die Hand auf dein Herz und frag: Wie geht es mir gerade wirklich?"
+  },
+  "T": {
+    "klang": [
+      "Für dich und die Liebe",
+      "Seelenklang",
+      "Drei Monate, nur du und ich. Damit du bei dir bleibst, auch wenn er nicht schreibt, auch wenn es laut wird."
+    ],
+    "akademie": [
+      "Für deinen eigenen Weg",
+      "Seelenakademie",
+      "Erst die Seele, dann der Plan. Fünf Monate 1:1, bis du weißt, wem du hilfst, was du anbietest und wie du sichtbar wirst."
+    ],
+    "table": [
+      "Für dein Business",
+      "CEO-Table",
+      "Du hast genug allein getragen. Ein fertiges KI-Team, gefüllt mit echtem Marketing-Wissen, nimmt dir Arbeit ab."
+    ]
+  },
+  "L": {
+    "klang": "https://dieseelenplanerin.de/seelenarbeit/seelenklang",
+    "akademie": "https://dieseelenplanerin.de/seelenakademie",
+    "table": "https://dieseelenplanerin.de/ceo-table"
+  }
+}

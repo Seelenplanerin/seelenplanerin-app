@@ -21,11 +21,11 @@ import type { EdgeInsets, Metrics, Rect } from "react-native-safe-area-context";
 import { trpc, createTRPCClient } from "@/lib/trpc";
 import { initManusRuntime, subscribeSafeAreaInsets } from "@/lib/_core/manus-runtime";
 import { FavoritesProvider } from "@/lib/favorites-store";
-import { initNotificationHandler, setupAndroidChannel, registerPushTokenWithServer } from "@/lib/notifications";
+import { initNotificationHandler, setupAndroidChannel } from "@/lib/notifications";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useRouter, useSegments } from "expo-router";
-import { WebPushPrompt } from "@/components/web-push-prompt";
 import { UpdatePrompt } from "@/components/update-prompt";
+import { RoutePolicyGuard } from "@/lib/route-policy-guard";
+import { SecureAdminGate } from "@/components/secure-admin-gate";
 
 const DEFAULT_WEB_INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 const DEFAULT_WEB_FRAME: Rect = { x: 0, y: 0, width: 0, height: 0 };
@@ -38,6 +38,9 @@ export default function RootLayout() {
   const [fontsLoaded] = useFonts({
     'DancingScript': require('@/assets/fonts/DancingScript-Regular.ttf'),
     'DancingScript-Bold': require('@/assets/fonts/DancingScript-Bold.ttf'),
+    'CormorantGaramond': require('@/assets/fonts/CormorantGaramond-400.ttf'),
+    'Jost': require('@/assets/fonts/Jost-400.ttf'),
+    'Jost-Light': require('@/assets/fonts/Jost-300.ttf'),
   });
 
   const initialInsets = initialWindowMetrics?.insets ?? DEFAULT_WEB_INSETS;
@@ -64,11 +67,7 @@ export default function RootLayout() {
   useEffect(() => {
     initNotificationHandler();
     setupAndroidChannel();
-    // Push-Token beim Server registrieren (nach kurzem Delay für App-Init)
-    const timer = setTimeout(() => {
-      registerPushTokenWithServer().catch(() => {});
-    }, 3000);
-    return () => clearTimeout(timer);
+    // Permission is requested only from Ich / Erinnerungen, never at startup.
   }, []);
 
   const handleSafeAreaUpdate = useCallback((metrics: Metrics) => {
@@ -120,7 +119,7 @@ export default function RootLayout() {
           <meta name="apple-mobile-web-app-capable" content="yes" />
           <meta name="apple-mobile-web-app-status-bar-style" content="default" />
           <meta name="apple-mobile-web-app-title" content="Seelenplanerin" />
-          <meta name="theme-color" content="#C9A96E" />
+          <meta name="theme-color" content="#3E0E1A" />
         </Head>
       )}
       <trpc.Provider client={trpcClient} queryClient={queryClient}>
@@ -128,8 +127,9 @@ export default function RootLayout() {
           <FavoritesProvider>
           {/* Default to hiding native headers so raw route segments don't appear (e.g. "(tabs)", "products/[id]"). */}
           {/* If a screen needs the native header, explicitly enable it and set a human title via Stack.Screen options. */}
-          {/* in order for ios apps tab switching to work properly, use presentation: "fullScreenModal" for login page, whenever you decide to use presentation: "modal*/}
+          {/* in order for ios apps tab switching to work properly, use presentation: "fullScreenModal" for login page, whenever you decide to use presentation: "modal"*/}
           <Stack screenOptions={{ headerShown: false }}
+            screenLayout={({ children, route }) => <RoutePolicyGuard screenPath={route.name}>{route.name === "admin" ? <SecureAdminGate>{children}</SecureAdminGate> : children}</RoutePolicyGuard>}
             initialRouteName={onboardingDone === false ? "onboarding" : "(tabs)"}
           >
             <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
@@ -154,7 +154,6 @@ export default function RootLayout() {
             <Stack.Screen name="impressum" options={{ presentation: "card" }} />
           </Stack>
           <StatusBar style="auto" />
-          <WebPushPrompt />
           <UpdatePrompt />
           </FavoritesProvider>
         </QueryClientProvider>

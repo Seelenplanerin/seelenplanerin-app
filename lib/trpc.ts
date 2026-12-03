@@ -4,6 +4,9 @@ import superjson from "superjson";
 import type { AppRouter } from "@/server/routers";
 import { getApiBaseUrl } from "@/constants/oauth";
 import * as Auth from "@/lib/_core/auth";
+import { communityAuthHeaders, authenticatedFetch, installAuthenticatedApiFetch } from "./community-auth-fetch";
+
+installAuthenticatedApiFetch();
 
 /**
  * tRPC React client for type-safe API calls.
@@ -27,14 +30,12 @@ export function createTRPCClient() {
         transformer: superjson,
         async headers() {
           const token = await Auth.getSessionToken();
-          return token ? { Authorization: `Bearer ${token}` } : {};
+          const headers = await communityAuthHeaders(token ? { Authorization: `Bearer ${token}` } : {});
+          return Object.fromEntries(headers.entries());
         },
-        // Custom fetch to include credentials for cookie-based auth
+        // Community/Admin API calls use explicit tokens rather than ambient cookies.
         fetch(url, options) {
-          return fetch(url, {
-            ...options,
-            credentials: "include",
-          });
+          return authenticatedFetch(url, options as RequestInit);
         },
       }),
     ],

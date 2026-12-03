@@ -1,0 +1,78 @@
+[
+  {
+    "url": "https://dieseelenplanerin.de/seelenarbeit/seelenklang",
+    "status": 200,
+    "final": "https://dieseelenplanerin.de/seelenarbeit/seelenklang",
+    "redirects": []
+  },
+  {
+    "url": "https://dieseelenplanerin.de/seelenakademie",
+    "status": 200,
+    "final": "https://dieseelenplanerin.de/seelenakademie",
+    "redirects": []
+  },
+  {
+    "url": "https://dieseelenplanerin.de/ceo-table",
+    "status": 200,
+    "final": "https://dieseelenplanerin.de/ceo-table",
+    "redirects": []
+  },
+  {
+    "url": "https://dieseelenplanerin.de/aura-analyse",
+    "status": 200,
+    "final": "https://dieseelenplanerin.de/aura-analyse",
+    "redirects": []
+  },
+  {
+    "url": "https://dieseelenplanerin.de/thetahealing",
+    "status": 200,
+    "final": "https://dieseelenplanerin.de/thetahealing",
+    "redirects": []
+  },
+  {
+    "url": "https://dieseelenplanerin.de/seelenlegung",
+    "status": 200,
+    "final": "https://dieseelenplanerin.de/seelenlegung",
+    "redirects": []
+  },
+  {
+    "url": "https://www.dieseelenplanerin.store",
+    "status": 200,
+    "final": "https://www.dieseelenplanerin.store/",
+    "redirects": []
+  },
+  {
+    "url": "https://calendly.com/hallo-seelenplanerin/30min",
+    "status": 200,
+    "final": "https://calendly.com/hallo-seelenplanerin/30min",
+    "redirects": []
+  },
+  {
+    "url": "https://www.seelenplanerin.de/",
+    "status": 200,
+    "final": "https://www.seelenplanerin.de/",
+    "redirects": []
+  },
+  {
+    "url": "https://dieseelenplanerin.de/datenschutz",
+    "status": 200,
+    "final": "https://dieseelenplanerin.de/datenschutz",
+    "redirects": []
+  },
+  {
+    "url": "https://www.instagram.com/die.seelenplanerin/",
+    "status": 200,
+    "final": "https://www.instagram.com/accounts/login/?next=https%3A%2F%2Fwww.instagram.com%2Fdie.seelenplanerin%2F&is_from_rle",
+    "redirects": [
+      302
+    ]
+  },
+  {
+    "url": "https://wa.me/491707818703?text=Hallo%20Lara%2C%20ich%20komme%20aus%20deiner%20App%20und%20h%C3%A4tte%20gern%20mehr%20Infos%3A%20Seelenklang.",
+    "status": 200,
+    "final": "https://api.whatsapp.com/send/?phone=491707818703&text=Hallo+Lara%2C+ich+komme+aus+deiner+App+und+h%C3%A4tte+gern+mehr+Infos%3A+Seelenklang.&type=phone_number&app_absent=0",
+    "redirects": [
+      302
+    ]
+  }
+]

@@ -2685,9 +2685,9 @@ async function uploadFile(fileKey, buffer, mimetype) {
   });
 }
 var router2 = Router();
-var SJ_SECRET = process.env.SEELENJOURNAL_JWT_SECRET || "seelenjournal-default-secret-change-me";
-var SJ_ADMIN_EMAIL = process.env.SEELENJOURNAL_ADMIN_EMAIL || "lara@die-seelenplanerin.de";
-var SJ_ADMIN_PASSWORD = process.env.SEELENJOURNAL_ADMIN_PASSWORD || "SeelenAdmin2026!";
+var SJ_SECRET = process.env.SEELENJOURNAL_JWT_SECRET || "";
+var SJ_ADMIN_EMAIL = process.env.SEELENJOURNAL_ADMIN_EMAIL || "";
+var SJ_ADMIN_PASSWORD = process.env.SEELENJOURNAL_ADMIN_PASSWORD || "";
 function createToken(payload, expiresInHours = 168) {
   const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
   const now = Math.floor(Date.now() / 1e3);

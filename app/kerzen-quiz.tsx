@@ -106,7 +106,7 @@ const HEILSTEINE: Heilstein[] = [
     element: "Wasser",
     themen: ["liebe", "selbstliebe", "heilung", "mitgefühl"],
     kurzBeschreibung: "Der Stein der bedingungslosen Liebe",
-    langBeschreibung: "Der Rosenquarz öffnet dein Herz für Liebe – vor allem für die Liebe zu dir selbst. Er heilt alte Herzwunden, löst emotionale Blockaden und umgibt dich mit einer sanften, liebevollen Energie. Er erinnert dich daran, dass du es wert bist, geliebt zu werden – genau so wie du bist.",
+    langBeschreibung: "Der Rosenquarz öffnet dein Herz für Liebe – vor allem für die Liebe zu dir selbst. Er steht für Liebe, Sanftheit und ein offenes Herz. Er erinnert dich daran, dass du es wert bist, geliebt zu werden – genau so wie du bist.",
     affirmation: "Ich bin es wert, geliebt zu werden. Mein Herz ist offen für Liebe und Heilung.",
     wirkung: ["Öffnet das Herzchakra", "Fördert Selbstliebe", "Heilt emotionale Wunden", "Stärkt Beziehungen", "Bringt inneren Frieden"],
   },

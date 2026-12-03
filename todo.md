@@ -181,7 +181,7 @@
 - [x] Produkt-CTAs (Tentary) in jedem Ritual
 
 ## Komplette Überarbeitung Runde 5 (alle Punkte aus Feedback)
-- [x] Community passwortgeschützt (seele2026) - dynamisch über Admin änderbar
+- [x] Community passwortgeschützt (historischer Zugangswert entfernt) - dynamisch über Admin änderbar
 - [x] Logo unten rechts im Bild positioniert
 - [x] Inhalte strikt trennen: Mond = nur Mond, Rituale = nur Rituale, Runen = nur Runen, Aura = nur Aura
 - [x] Runen-Quiz gehört unter Runen (nicht woanders)
@@ -464,8 +464,8 @@
 - [x] Server-API: communityUsers.login, .list, .create, .update, .delete
 - [x] Community-Screen: Login, PW-ändern, PW-Reset nutzen jetzt Server-API
 - [x] Admin-Screen: Mitglieder anlegen/löschen/PW-Reset nutzen jetzt Server-API
-- [x] laramwille@gmail.com in DB angelegt (temporäres PW: lara2026, muss geändert werden)
-- [x] hallo@seelenplanerin.de in DB angelegt (PW: seelenplanerin2026)
+- [x] [private Betreiberadresse entfernt] in DB angelegt (temporäres PW: [historischer Zugangswert entfernt], muss geändert werden)
+- [x] hallo@seelenplanerin.de in DB angelegt (PW: [historischer Zugangswert entfernt])
 
 ## BUG: Passwort-Reset Login funktioniert nicht (13.04.2026)
 - [x] Passwort-Reset: E-Mail kommt an mit neuem Passwort, aber Login damit schlaegt fehl - BEHOBEN
@@ -798,9 +798,9 @@
 - [ ] Google Play Protect Warnung fixen (targetSdkVersion auf 34+ setzen)
 - [x] Google Play Protect Warnung fixen (targetSdkVersion auf 35 setzen) - nur Android
 - [x] Kakaozeremonie als Ausbildung im Ausbildungsstall hinzufügen
-- [x] E-Mail-Benachrichtigung an laramwille@gmail.com bei Rauhnächte-Warteliste-Anmeldung
+- [x] E-Mail-Benachrichtigung an [private Betreiberadresse entfernt] bei Rauhnächte-Warteliste-Anmeldung
 - [x] Bug: Mitglieder werden im Admin-Panel nicht angezeigt ("Noch keine Mitglieder") - Fix: Native App nutzte Sandbox-URL statt Render-URL
-- [x] E-Mail-Benachrichtigung an laramwille@gmail.com bei Academy-Warteliste-Anmeldung
+- [x] E-Mail-Benachrichtigung an [private Betreiberadresse entfernt] bei Academy-Warteliste-Anmeldung
 - [x] Academy-Warteliste im Admin-Panel sichtbar machen + Rauhnächte-Warteliste im Admin
 - [x] Bug: Längere Push-Nachrichten können in der Nachrichten-Ansicht nicht komplett gelesen werden
 - [x] Bug: Tagesimpuls wird doppelt gesendet (soll nur 1x pro Tag) - Fix: DB-Duplikat-Prüfung
@@ -939,3 +939,9 @@ Nach der von der Nutzerin bestätigten Manus-Veröffentlichung wurden beide Prod
 ## iPhone-Hotfix Admin-Anmeldung (12.10.2026, 23:02)
 
 Ursache des Screenshots „undefined is not a function“: Die tatsächlich von React Native geladene AbortSignal-Implementierung hat keine statische timeout-Methode. Sie wurde irrtümlich im neuen Adminlogin und im geschützten Journal-/Tageszugang aufgerufen. Beide Pfade verwenden jetzt AbortController mit setTimeout und zuverlässigem clearTimeout. Passwort-, Code-, Geräte- und Datumssperren bleiben unverändert aktiv; fehlgeschlagene Adminanmeldungen verwerfen alte Sitzungen. Acht neue native Kompatibilitätsregressionen prüfen eine Laufzeit ohne AbortSignal.timeout. 240 Tests bestanden, 1 übersprungen; TypeScript und gezieltes Linting bestanden, Webexport erneuert. Ein echtes iPhone ist nicht als Testgerät verbunden; Laufzeitursache mit React-Native-Implementierung und gezielten Tests reproduziert. Hotfix-Checkpoint, GitHub und OTA-Veröffentlichung folgen.
+
+### iPhone-Hotfix – bestätigt veröffentlicht (12.10.2026, 23:11)
+
+GitHub-Folgecommit cc3b70a938fd0f79226440a02b84480c2546fb8a enthält exakt den getesteten Checkpoint 8b5471f5. iOS-OTA-Gruppe 2ec838a3-3af9-4c0b-9dcf-0578dcd967cb und Android 7967b209-9d4b-4285-b5e9-3c7a71be4993 auf production, Runtime 1.0.20, veröffentlicht und in EAS-Liste bestätigt. App-Neustart prüft Updates; Schaltfläche „Jetzt aktualisieren“ lädt die Korrektur und startet die App neu. Keine Neuinstallation nötig.
+
+Render-Webhotfix innerhalb des fünfminütigen Live-Prüffensters NICHT ausgeliefert. Render get_service meldet weiterhin autoDeploy=yes/commit, list_deploys zeigt keinen Hotfix-Deploy; es wurde entsprechend Werkzeugvorgabe kein doppeltes Deployment nach dem Push ausgelöst. Der sichere vorherige Serverstand bleibt live: an beiden API-Endpunkten ohne Anmeldung Codes HTTP 401 und Journal HTTP 403. Das mobile Problem ist durch OTA korrigiert; ein echter iPhone-Nachtest liegt noch nicht vor. Web-Clientpatch wartet separat auf Render-Deploy des vorhandenen GitHub-Commits; dies ist keine verbleibende öffentliche Zugriffslücke. Nicht behaupten, der Hotfix sei auf Render bereits live.

@@ -1,24 +1,53 @@
 import { z } from "zod";
+import { randomInt } from "node:crypto";
 import { COOKIE_NAME } from "../shared/const.js";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, router } from "./_core/trpc";
 import { TRPCError } from "@trpc/server";
-import { verifyRauhAdminToken } from "./rauhnaechte-admin-auth";
-import { sendWelcomeEmail, sendPasswordResetEmail, sendBroadcastEmail, sendAcademyWaitlistEmail, sendAcademyNotificationToOwner, verifySmtpConnection } from "./email";
+import {
+  COMMUNITY_LOGIN_ERROR, COMMUNITY_RECOVERY_MESSAGE, COMMUNITY_SESSION_MS,
+  consumeCommunityLoginAttempt, verifyCommunityPassword, hashCommunityPassword,
+  issueCommunityToken, requireCommunitySession, publicCommunityUser,
+  communityRequestToken, revokeCommunityToken, isVerifiedAdmin, isHttpsAudioUrl,
+  adminCommunityUser,
+} from "./community-auth";
+import { protectedAudioUrlFor } from "./private-audio";
+import { sendBroadcastEmail, sendAcademyWaitlistEmail, sendAcademyNotificationToOwner, verifySmtpConnection } from "./email";
 import { storagePut } from "./storage";
 import * as db from "./db";
-const rauhAdminProcedure = publicProcedure.use(async ({ ctx, next }) => {
-  const token = ctx.req.headers.authorization?.replace(/^Bearer /, "") || "";
-  if (ctx.user?.role !== "admin" && !verifyRauhAdminToken(token)) {
+import type { CommunityUser, Meditation, CommunityQuestion } from "../drizzle/schema";
+export const rauhAdminProcedure = publicProcedure.use(async ({ ctx, next }) => {
+  ctx.res.setHeader?.("Cache-Control", "no-store");
+  if (!isVerifiedAdmin(ctx)) {
     throw new TRPCError({ code: "UNAUTHORIZED", message: "Serverseitige Admin-Anmeldung erforderlich." });
   }
   return next();
 });
+export const communityProcedure = publicProcedure.use(async ({ ctx, next }) => {
+  const communityUser = await requireCommunitySession(ctx);
+  return next({ ctx: { ...ctx, communityUser } });
+});
+export const communityOrAdminProcedure = publicProcedure.use(async ({ ctx, next }) => {
+  ctx.res.setHeader?.("Cache-Control", "no-store");
+  const communityAdmin = isVerifiedAdmin(ctx);
+  const communityUser = communityAdmin ? null : await requireCommunitySession(ctx);
+  return next({ ctx: { ...ctx, communityAdmin, communityUser } });
+});
+function requireOwnIdentity(email: string, ctx: { communityAdmin: boolean; communityUser: { email: string } | null }) {
+  if (!ctx.communityAdmin && email.trim().toLowerCase() !== ctx.communityUser?.email.toLowerCase()) {
+    throw new TRPCError({ code: "FORBIDDEN", message: "Nur das eigene Konto darf bearbeitet werden." });
+  }
+}
+function meditationResponse(m: Meditation) {
+  return { id: m.id, title: m.title, description: m.description, emoji: m.emoji,
+    audioUrl: m.isPremium === 1 ? protectedAudioUrlFor(m.id) : m.audioUrl,
+    isPremium: m.isPremium, isActive: m.isActive, createdAt: m.createdAt };
+}
 export const appRouter = router({
   system: systemRouter,
   auth: router({
-    me: publicProcedure.query((opts) => opts.ctx.user),
+    me: publicProcedure.query(({ ctx }) => ctx.user ? { id: ctx.user.id, name: ctx.user.name, email: ctx.user.email, role: ctx.user.role } : null),
     logout: publicProcedure.mutation(({ ctx }) => {
       const cookieOptions = getSessionCookieOptions(ctx.req);
       ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
@@ -29,31 +58,32 @@ export const appRouter = router({
   }),
 
   email: router({
-    verifySmtp: publicProcedure.query(async () => {
-      return verifySmtpConnection();
+    verifySmtp: rauhAdminProcedure.query(async () => {
+      const result = await verifySmtpConnection();
+      return result.success ? { success: true } : { success: false, error: "SMTP-Verbindung kann derzeit nicht bestätigt werden." };
     }),
 
-    sendWelcome: publicProcedure
+    sendWelcome: rauhAdminProcedure
       .input(z.object({
         toEmail: z.string().email(),
         toName: z.string().min(1),
         tempPassword: z.string().min(1),
       }))
-      .mutation(async ({ input }) => {
-        return sendWelcomeEmail(input);
+      .mutation((): { success: boolean } => {
+        throw new TRPCError({ code: "FORBIDDEN", message: "Passwörter werden nicht per E-Mail versendet." });
       }),
 
-    sendPasswordReset: publicProcedure
+    sendPasswordReset: rauhAdminProcedure
       .input(z.object({
         toEmail: z.string().email(),
         toName: z.string().min(1),
         tempPassword: z.string().min(1),
       }))
-      .mutation(async ({ input }) => {
-        return sendPasswordResetEmail(input);
+      .mutation((): { success: boolean } => {
+        throw new TRPCError({ code: "FORBIDDEN", message: "Passwörter werden nicht per E-Mail versendet." });
       }),
 
-    sendBroadcast: publicProcedure
+    sendBroadcast: rauhAdminProcedure
       .input(z.object({
         subject: z.string().min(1),
         message: z.string().min(1),
@@ -65,29 +95,40 @@ export const appRouter = router({
         if (recipients.length === 0) {
           return { success: false, sent: 0, failed: 0, errors: ["Keine Mitglieder mit E-Mail-Einwilligung vorhanden."] };
         }
-        return sendBroadcastEmail({ recipients, subject: input.subject, message: input.message });
+        const result = await sendBroadcastEmail({ recipients, subject: input.subject, message: input.message });
+        return { success: result.success, sent: result.sent, failed: result.failed,
+          errors: result.failed ? ["Ein Teil des Versands konnte nicht bestätigt werden."] : [] };
       }),
   }),
 
   meditations: router({
+    publicList: publicProcedure.query(async ({ ctx }) => {
+      ctx.res.setHeader?.("Cache-Control", "no-store");
+      const rows: Meditation[] = await db.getActiveMeditations();
+      return rows.filter(m => m.isActive === 1 && m.isPremium === 0 && isHttpsAudioUrl(m.audioUrl)).map(meditationResponse);
+    }),
+    premiumMedia: communityOrAdminProcedure.query(() => ({ mantraAudioUrl: protectedAudioUrlFor("mantra") })),
     // Alle aktiven Meditationen laden (für Community-Screen)
-    list: publicProcedure.query(async () => {
-      return db.getActiveMeditations();
+    list: communityOrAdminProcedure.query(async () => {
+      const rows: Meditation[] = await db.getActiveMeditations();
+      return rows.filter(m => m.isActive === 1 && isHttpsAudioUrl(m.audioUrl))
+        .map(meditationResponse);
     }),
 
     // Alle Meditationen laden (für Admin)
-    listAll: publicProcedure.query(async () => {
-      return db.getAllMeditations();
+    listAll: rauhAdminProcedure.query(async () => {
+      const rows: Meditation[] = await db.getAllMeditations();
+      return rows.map(meditationResponse);
     }),
 
     // Neue Meditation erstellen
-    create: publicProcedure
+    create: rauhAdminProcedure
       .input(z.object({
         title: z.string().min(1),
         description: z.string().optional(),
         emoji: z.string().optional(),
-        audioUrl: z.string().min(1),
-        isPremium: z.number().default(1),
+        audioUrl: z.string().refine(isHttpsAudioUrl, "Eine echte HTTPS-Audio-URL ist erforderlich."),
+        isPremium: z.union([z.literal(0), z.literal(1)]).default(1),
       }))
       .mutation(async ({ input }) => {
         const id = await db.createMeditation({
@@ -101,7 +142,7 @@ export const appRouter = router({
       }),
 
     // Meditation löschen
-    delete: publicProcedure
+    delete: rauhAdminProcedure
       .input(z.object({ id: z.number() }))
       .mutation(async ({ input }) => {
         await db.deleteMeditation(input.id);
@@ -109,14 +150,14 @@ export const appRouter = router({
       }),
 
     // Meditation aktualisieren
-    update: publicProcedure
+    update: rauhAdminProcedure
       .input(z.object({
         id: z.number(),
         title: z.string().optional(),
         description: z.string().optional(),
         emoji: z.string().optional(),
-        isPremium: z.number().optional(),
-        isActive: z.number().optional(),
+        isPremium: z.union([z.literal(0), z.literal(1)]).optional(),
+        isActive: z.union([z.literal(0), z.literal(1)]).optional(),
       }))
       .mutation(async ({ input }) => {
         const { id, ...data } = input;
@@ -126,66 +167,80 @@ export const appRouter = router({
   }),
 
   communityUsers: router({
-    // Login: Nutzer per E-Mail finden
     login: publicProcedure
-      .input(z.object({ email: z.string().email(), password: z.string().min(1) }))
-      .mutation(async ({ input }) => {
-        const user = await db.getCommunityUserByEmail(input.email);
-        if (!user) return { success: false as const, error: "not_found" };
-        if (user.password !== input.password) return { success: false as const, error: "wrong_password" };
-        return { success: true as const, user: { email: user.email, name: user.name, mustChangePassword: user.mustChangePassword === 1 } };
+      .input(z.object({ email: z.string().trim().email().max(320), password: z.string().min(1).max(255) }))
+      .mutation(async ({ input, ctx }) => {
+        ctx.res.setHeader?.("Cache-Control", "no-store");
+        const email = input.email.toLowerCase();
+        if (!consumeCommunityLoginAttempt(ctx.req.ip || ctx.req.socket?.remoteAddress || "unknown", email)) {
+          return { success: false as const, error: COMMUNITY_LOGIN_ERROR };
+        }
+        const user = await db.getCommunityUserByEmail(email);
+        const validPassword = await verifyCommunityPassword(input.password, user?.password);
+        if (!user || !validPassword || user.isActive !== 1) return { success: false as const, error: COMMUNITY_LOGIN_ERROR };
+        return { success: true as const, token: issueCommunityToken(user), expiresIn: COMMUNITY_SESSION_MS / 1000, user: publicCommunityUser(user) };
       }),
+    me: communityProcedure.query(({ ctx }) => publicCommunityUser(ctx.communityUser)),
+    logout: communityProcedure.mutation(({ ctx }) => {
+      revokeCommunityToken(communityRequestToken(ctx));
+      return { success: true as const };
+    }),
+    recovery: publicProcedure.mutation(() => ({ success: true as const, message: COMMUNITY_RECOVERY_MESSAGE })),
 
     // Alle Nutzer laden (für Admin)
-    list: publicProcedure.query(async () => {
-      return db.getAllCommunityUsers();
+    list: rauhAdminProcedure.query(async () => {
+      const users: CommunityUser[] = await db.getAllCommunityUsers();
+      return users.map(adminCommunityUser);
     }),
 
-    // Neuen Nutzer erstellen (Admin oder Registrierung)
-    create: publicProcedure
+    // Mitgliedschaft ausschließlich durch echte Admins anlegen
+    create: rauhAdminProcedure
       .input(z.object({
-        email: z.string().email(),
-        password: z.string().min(1),
-        name: z.string().min(1),
-        mustChangePassword: z.number().default(0),
+        email: z.string().trim().email().max(320).transform(value => value.toLowerCase()),
+        password: z.string().min(6).max(255),
+        name: z.string().trim().min(1).max(255),
+        mustChangePassword: z.union([z.literal(0), z.literal(1)]).default(0),
       }))
       .mutation(async ({ input }) => {
         const existing = await db.getCommunityUserByEmail(input.email);
         if (existing) return { success: false as const, error: "exists" };
-        const id = await db.createCommunityUser(input);
-        // Willkommens-E-Mail senden
-        try {
-          await sendWelcomeEmail({
-            toEmail: input.email,
-            toName: input.name,
-            tempPassword: input.password,
-          });
-        } catch (emailErr) {
-          console.error("[Community] Willkommens-E-Mail konnte nicht gesendet werden:", emailErr);
-        }
+        const id = await db.createCommunityUser({ ...input, password: await hashCommunityPassword(input.password),
+          mustChangePassword: input.password.length < 12 ? 1 : input.mustChangePassword });
         return { success: true as const, id };
       }),
 
     // Nutzer aktualisieren (Passwort ändern etc.)
-    update: publicProcedure
+    update: communityOrAdminProcedure
       .input(z.object({
-        email: z.string().email(),
-        password: z.string().optional(),
-        name: z.string().optional(),
-        mustChangePassword: z.number().optional(),
+        email: z.string().trim().email().max(320),
+        password: z.string().min(6).max(255).optional(),
+        name: z.string().trim().min(1).max(255).optional(),
+        mustChangePassword: z.union([z.literal(0), z.literal(1)]).optional(),
       }))
-      .mutation(async ({ input }) => {
-        const { email, ...data } = input;
+      .mutation(async ({ input, ctx }) => {
+        requireOwnIdentity(input.email, ctx);
+        const { email: requestedEmail, ...data } = input;
+        const email = ctx.communityAdmin ? requestedEmail.toLowerCase() : ctx.communityUser!.email;
+        if (!ctx.communityAdmin && data.password !== undefined && data.password.length < 12) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Dein eigenes neues Passwort muss mindestens zwölf Zeichen lang sein." });
+        }
+        if (!ctx.communityAdmin && data.mustChangePassword !== undefined && (data.mustChangePassword !== 0 || !data.password)) {
+          throw new TRPCError({ code: "FORBIDDEN", message: "Die Passwortpflicht kann nur mit einem neuen Passwort erfüllt werden." });
+        }
         const updateData: Record<string, any> = {};
-        if (data.password !== undefined) updateData.password = data.password;
+        if (data.password !== undefined) updateData.password = await hashCommunityPassword(data.password);
         if (data.name !== undefined) updateData.name = data.name;
         if (data.mustChangePassword !== undefined) updateData.mustChangePassword = data.mustChangePassword;
+        if (ctx.communityAdmin && data.password !== undefined && data.password.length < 12) updateData.mustChangePassword = 1;
+        if (!Object.keys(updateData).length) return { success: true as const, token: undefined };
         await db.updateCommunityUser(email, updateData);
-        return { success: true };
+        // Password changes invalidate every old fingerprint; rotate only this verified session.
+        const updated = await db.getCommunityUserByEmail(email);
+        return { success: true, token: !ctx.communityAdmin && updated ? issueCommunityToken(updated) : undefined };
       }),
 
     // Nutzer löschen
-    delete: publicProcedure
+    delete: rauhAdminProcedure
       .input(z.object({ email: z.string().email() }))
       .mutation(async ({ input }) => {
         await db.deleteCommunityUser(input.email);
@@ -193,20 +248,22 @@ export const appRouter = router({
       }),
 
     // E-Mail-Einwilligung setzen/lesen
-    updateEmailConsent: publicProcedure
+    updateEmailConsent: communityOrAdminProcedure
       .input(z.object({
         email: z.string().email(),
         consent: z.boolean(),
       }))
-      .mutation(async ({ input }) => {
-        await db.updateCommunityUserEmailConsent(input.email, input.consent);
+      .mutation(async ({ input, ctx }) => {
+        requireOwnIdentity(input.email, ctx);
+        await db.updateCommunityUserEmailConsent(ctx.communityAdmin ? input.email.toLowerCase() : ctx.communityUser!.email, input.consent);
         return { success: true };
       }),
 
-    getEmailConsent: publicProcedure
+    getEmailConsent: communityOrAdminProcedure
       .input(z.object({ email: z.string().email() }))
-      .query(async ({ input }) => {
-        const user = await db.getCommunityUserByEmail(input.email);
+      .query(async ({ input, ctx }) => {
+        requireOwnIdentity(input.email, ctx);
+        const user = await db.getCommunityUserByEmail(ctx.communityAdmin ? input.email.toLowerCase() : ctx.communityUser!.email);
         if (!user) return { consent: false, consentDate: null };
         return {
           consent: (user as any).emailConsent === 1,
@@ -224,27 +281,33 @@ export const appRouter = router({
         platform: z.string().optional(),
         communityEmail: z.string().optional(),
       }))
-      .mutation(async ({ input }) => {
+      .mutation(async ({ input, ctx }) => {
+        // Anonymous device registrations stay possible; account linkage is server-derived only.
+        let communityEmail: string | undefined;
+        if (input.communityEmail || ctx.req.headers["x-community-token"]) {
+          const member = await requireCommunitySession(ctx);
+          communityEmail = member.email;
+        }
         try {
-          await db.registerPushToken(input);
+          await db.registerPushToken({ ...input, communityEmail });
           return { success: true };
-        } catch (e: any) {
-          return { success: false, error: e.message };
+        } catch {
+          return { success: false, error: "Die Registrierung kann derzeit nicht bestätigt werden." };
         }
       }),
 
     // Anzahl registrierter Geräte
-    tokenCount: publicProcedure.query(async () => {
+    tokenCount: rauhAdminProcedure.query(async () => {
       return db.getPushTokenCount();
     }),
 
     // Getrennte Statistik für Admin: native Geräte, Web-Abos und Mitgliederzuordnung
-    stats: publicProcedure.query(async () => {
+    stats: rauhAdminProcedure.query(async () => {
       return db.getPushRegistrationStats();
     }),
 
     // Push-Nachricht an alle senden (Admin)
-    sendToAll: publicProcedure
+    sendToAll: rauhAdminProcedure
       .input(z.object({
         title: z.string().min(1),
         body: z.string().min(1),
@@ -265,8 +328,8 @@ export const appRouter = router({
           });
           webPushSent = webResult.sent;
           webPushFailed = webResult.failed;
-        } catch (e) {
-          console.error("[Push] Web-Push Fehler:", e);
+        } catch {
+          console.error("[Push] Web-Push konnte nicht bestätigt werden.");
         }
 
         if (tokens.length === 0 && webPushSent === 0) {
@@ -344,7 +407,7 @@ export const appRouter = router({
       }),
 
     // Nachrichten-Historie (Admin)
-    history: publicProcedure.query(async () => {
+    history: rauhAdminProcedure.query(async () => {
       return db.getPushMessageHistory();
     }),
   }),
@@ -359,11 +422,11 @@ export const appRouter = router({
           // Send confirmation email to subscriber
           try {
             await sendAcademyWaitlistEmail({ toEmail: email });
-          } catch (e) { console.error("Academy email failed:", e); }
+          } catch { console.error("Academy-Bestätigung konnte nicht versendet werden."); }
           // Send notification to Lara (hallo@seelenplanerin.de)
           try {
             await sendAcademyNotificationToOwner({ subscriberEmail: email });
-          } catch (e) { console.error("Academy owner notification failed:", e); }
+          } catch { console.error("Academy-Benachrichtigung konnte nicht versendet werden."); }
           return { success: true };
         } catch (e: any) {
           if (e.message?.includes("duplicate") || e.code === "23505") {
@@ -372,68 +435,34 @@ export const appRouter = router({
           throw e;
         }
       }),
-    listWaitlist: publicProcedure.query(async () => {
+    listWaitlist: rauhAdminProcedure.query(async () => {
       return db.getAcademyWaitlist();
     }),
   }),
   communityQA: router({
-    // Alle Fragen laden
-    list: publicProcedure.query(async () => {
-      return db.getAllCommunityQuestions();
+    list: communityOrAdminProcedure.query(async ({ ctx }) => {
+      if (ctx.communityAdmin) return db.getAllCommunityQuestions();
+      const rows: CommunityQuestion[] = await db.getCommunityQuestionsByEmail(ctx.communityUser!.email);
+      // Defense in depth: never return a different member's question even if a data adapter regresses.
+      return rows.filter(question => question.vonEmail?.toLowerCase() === ctx.communityUser!.email.toLowerCase());
     }),
-
-    // Neue Frage stellen (sendet Push an Admin)
-    ask: publicProcedure
-      .input(z.object({
-        frage: z.string().min(1),
-        von: z.string().min(1),
-        vonEmail: z.string().optional(),
-      }))
-      .mutation(async ({ input }) => {
-        const id = await db.createCommunityQuestion(input);
-        // Push-Benachrichtigung an Admin (hallo@seelenplanerin.de) senden
-        try {
-          const tokens = await db.getAllActivePushTokens();
-          if (tokens.length > 0) {
-            // Sende an alle registrierten Geräte (Admin bekommt es auch)
-            const adminMessage = {
-              to: tokens.map((t: any) => t.token),
-              sound: "default" as const,
-              title: "🌙 Neue Frage in der Community",
-              body: `${input.von}: ${input.frage.substring(0, 80)}${input.frage.length > 80 ? "..." : ""}`,
-              data: { type: "community_question", questionId: id },
-            };
-            // Nur an Admin-Token senden (communityEmail = hallo@seelenplanerin.de)
-            // Da wir communityEmail nicht speichern, senden wir an alle - Admin sieht es
-            // In Zukunft könnte man hier filtern
-            await fetch("https://exp.host/--/api/v2/push/send", {
-              method: "POST",
-              headers: {
-                "Accept": "application/json",
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify([adminMessage]),
-            });
-          }
-        } catch (e) {
-          console.error("[Push] Fehler beim Senden der Community-Frage-Benachrichtigung:", e);
-        }
+    ask: communityOrAdminProcedure
+      .input(z.object({ frage: z.string().trim().min(1).max(5000), von: z.string().max(255).optional(), vonEmail: z.string().max(320).optional() }))
+      .mutation(async ({ input, ctx }) => {
+        const identity = ctx.communityUser
+          ? { von: ctx.communityUser.name, vonEmail: ctx.communityUser.email }
+          : { von: ctx.user?.name || "Die Seelenplanerin", vonEmail: ctx.user?.email || undefined };
+        const id = await db.createCommunityQuestion({ frage: input.frage, ...identity });
+        // Never broadcast private member questions to all registered devices.
         return { success: true, id };
       }),
-
-    // Frage beantworten (Admin)
-    answer: publicProcedure
-      .input(z.object({
-        id: z.number(),
-        antwort: z.string().min(1),
-      }))
+    answer: rauhAdminProcedure
+      .input(z.object({ id: z.number(), antwort: z.string().min(1).max(10000) }))
       .mutation(async ({ input }) => {
         await db.answerCommunityQuestion(input.id, input.antwort);
         return { success: true };
       }),
-
-    // Frage löschen (Admin)
-    delete: publicProcedure
+    delete: rauhAdminProcedure
       .input(z.object({ id: z.number() }))
       .mutation(async ({ input }) => {
         await db.deleteCommunityQuestion(input.id);
@@ -458,9 +487,9 @@ export const appRouter = router({
         for (let i = 0; i < input.count; i++) {
           const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
           let code = "RN-";
-          for (let j = 0; j < 4; j++) code += chars[Math.floor(Math.random() * chars.length)];
+          for (let j = 0; j < 4; j++) code += chars[randomInt(chars.length)];
           code += "-";
-          for (let j = 0; j < 4; j++) code += chars[Math.floor(Math.random() * chars.length)];
+          for (let j = 0; j < 4; j++) code += chars[randomInt(chars.length)];
           codes.push(code);
         }
         await db.createRaunaechteCodesBatch(codes, input.year);
@@ -499,7 +528,7 @@ export const appRouter = router({
   }),
 
   storage: router({
-    uploadAudio: publicProcedure
+    uploadAudio: rauhAdminProcedure
       .input(z.object({
         fileName: z.string().min(1),
         base64Data: z.string().min(1),
@@ -513,8 +542,8 @@ export const appRouter = router({
           const fileKey = `audio/${safeFileName}-${randomSuffix}.mp3`;
           const result = await storagePut(fileKey, buffer, input.contentType);
           return { success: true as const, url: result.url, key: result.key };
-        } catch (err: any) {
-          return { success: false as const, error: err.message || "Upload fehlgeschlagen" };
+        } catch {
+          return { success: false as const, error: "Upload fehlgeschlagen" };
         }
       }),
   }),

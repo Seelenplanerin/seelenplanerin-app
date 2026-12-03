@@ -4,23 +4,19 @@ import {
   TextInput, FlatList, Alert, KeyboardAvoidingView, Platform,
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { router } from "expo-router";
 import { ScreenContainer } from "@/components/screen-container";
-
-const C = {
-  bg: "#FDF8F4", card: "#FFFFFF", rose: "#C4826A", roseLight: "#F9EDE8",
-  gold: "#C9A96E", goldLight: "#FAF3E7", brown: "#5C3317", brownMid: "#8B5E3C",
-  muted: "#A08070", border: "#EDD9D0",
-};
+import { C } from "@/components/seelen-design";
 
 const STIMMUNGEN = [
-  { emoji: "🌸", label: "Dankbar", farbe: "#F9EDE8" },
-  { emoji: "✨", label: "Inspiriert", farbe: "#FAF3E7" },
-  { emoji: "🌙", label: "Nachdenklich", farbe: "#EEF0F8" },
-  { emoji: "💪", label: "Stark", farbe: "#E8F5E9" },
-  { emoji: "😌", label: "Ruhig", farbe: "#F3E5F5" },
-  { emoji: "🌊", label: "Bewegt", farbe: "#E3F2FD" },
-  { emoji: "🔥", label: "Leidenschaftlich", farbe: "#FFF3E0" },
-  { emoji: "🌿", label: "Geerdet", farbe: "#E8F5E9" },
+  { emoji: "🌸", label: "Dankbar", farbe: C.rosa },
+  { emoji: "✨", label: "Inspiriert", farbe: C.rosa },
+  { emoji: "🌙", label: "Nachdenklich", farbe: C.rosa },
+  { emoji: "💪", label: "Stark", farbe: C.rosa },
+  { emoji: "😌", label: "Ruhig", farbe: C.rosa },
+  { emoji: "🌊", label: "Bewegt", farbe: C.rosa },
+  { emoji: "🔥", label: "Leidenschaftlich", farbe: C.rosa },
+  { emoji: "🌿", label: "Geerdet", farbe: C.rosa },
 ];
 
 const PROMPTS = [
@@ -114,26 +110,31 @@ export default function JournalScreen() {
           <Text style={s.deleteBtnText}>✕</Text>
         </TouchableOpacity>
       </View>
-      {item.prompt && <Text style={s.eintragPrompt}>💭 {item.prompt}</Text>}
+      {item.prompt && <Text style={s.eintragPrompt}>{item.prompt}</Text>}
       <Text style={s.eintragText}>{item.text}</Text>
     </View>
   ), [eintraege]);
 
   if (ansicht === "neu") {
     return (
-      <ScreenContainer containerClassName="bg-background">
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-          <ScrollView style={s.scroll} showsVerticalScrollIndicator={false}>
+      <ScreenContainer containerClassName="bg-[#F4E6E2]" style={s.page}>
+        <KeyboardAvoidingView style={s.page} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+          <ScrollView style={s.scroll} contentContainerStyle={s.frameContent} showsVerticalScrollIndicator={false}>
             <View style={s.neuHeader}>
-              <TouchableOpacity onPress={() => setAnsicht("liste")} style={s.backBtn} activeOpacity={0.8}>
-                <Text style={s.backBtnText}>← Zurück</Text>
-              </TouchableOpacity>
+              <View style={s.backRow}>
+                <TouchableOpacity onPress={() => setAnsicht("liste")} style={s.backBtn} activeOpacity={0.8}>
+                  <Text style={s.backBtnText}>← Zurück</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => router.push('/(tabs)/ich')} style={s.backBtn} activeOpacity={0.8}>
+                  <Text style={s.backBtnText}>← Ich</Text>
+                </TouchableOpacity>
+              </View>
               <Text style={s.neuTitle}>Neuer Eintrag</Text>
             </View>
 
             {/* Prompt */}
             <View style={s.promptCard}>
-              <Text style={s.promptLabel}>💭 Schreibimpuls</Text>
+              <Text style={s.promptLabel}>Schreibimpuls</Text>
               <Text style={s.promptText}>{prompt}</Text>
               <TouchableOpacity onPress={() => setPrompt(PROMPTS[Math.floor(Math.random() * PROMPTS.length)])} activeOpacity={0.8}>
                 <Text style={s.promptRefresh}>Anderen Impuls →</Text>
@@ -146,12 +147,12 @@ export default function JournalScreen() {
               {STIMMUNGEN.map(s2 => (
                 <TouchableOpacity
                   key={s2.label}
-                  style={[s.stimmungBtn, stimmung?.label === s2.label && { borderColor: C.rose, backgroundColor: s2.farbe }]}
+                  style={[s.stimmungBtn, stimmung?.label === s2.label && s.stimmungSelected]}
                   onPress={() => setStimmung(s2)}
                   activeOpacity={0.8}
                 >
                   <Text style={s.stimmungEmoji}>{s2.emoji}</Text>
-                  <Text style={[s.stimmungLabel, stimmung?.label === s2.label && { color: C.rose, fontWeight: "700" }]}>{s2.label}</Text>
+                  <Text style={[s.stimmungLabel, stimmung?.label === s2.label && s.stimmungLabelSelected]}>{s2.label}</Text>
                 </TouchableOpacity>
               ))}
             </View>
@@ -161,7 +162,7 @@ export default function JournalScreen() {
             <TextInput
               style={s.textArea}
               placeholder="Schreibe was deine Seele bewegt..."
-              placeholderTextColor={C.muted}
+              placeholderTextColor={C.bordeaux}
               value={text}
               onChangeText={setText}
               multiline
@@ -170,7 +171,7 @@ export default function JournalScreen() {
             />
 
             <TouchableOpacity style={s.saveBtn} onPress={speichereEintrag} activeOpacity={0.85}>
-              <Text style={s.saveBtnText}>✨ Eintrag speichern</Text>
+              <Text style={s.saveBtnText}>Eintrag speichern</Text>
             </TouchableOpacity>
             <View style={{ height: 40 }} />
           </ScrollView>
@@ -180,78 +181,89 @@ export default function JournalScreen() {
   }
 
   return (
-    <ScreenContainer containerClassName="bg-background">
-      <View style={s.header}>
-        <View>
-          <Text style={s.headerTitle}>Mein Seelenjournal</Text>
-          <Text style={s.headerSub}>Dein persönlicher Raum für Gedanken</Text>
-        </View>
-        <TouchableOpacity style={s.neuBtn} onPress={() => setAnsicht("neu")} activeOpacity={0.85}>
-          <Text style={s.neuBtnText}>+ Neu</Text>
-        </TouchableOpacity>
-      </View>
-
-      {eintraege.length === 0 ? (
-        <View style={s.leer}>
-          <Text style={s.leerEmoji}>📖</Text>
-          <Text style={s.leerTitle}>Dein Journal wartet auf dich</Text>
-          <Text style={s.leerDesc}>Schreibe deinen ersten Eintrag und beginne deine Seelenreise.</Text>
-          <TouchableOpacity style={s.leerBtn} onPress={() => setAnsicht("neu")} activeOpacity={0.85}>
-            <Text style={s.leerBtnText}>Ersten Eintrag schreiben</Text>
+    <ScreenContainer containerClassName="bg-[#F4E6E2]" style={s.page}>
+      <View style={s.frame}>
+        <View style={s.neuHeader}>
+          <TouchableOpacity onPress={() => router.push('/(tabs)/ich')} style={s.backBtn} activeOpacity={0.8}>
+            <Text style={s.backBtnText}>← Ich</Text>
           </TouchableOpacity>
+          <View style={s.header}>
+            <View style={s.headerCopy}>
+              <Text style={s.headerTitle}>Mein Seelenjournal</Text>
+              <Text style={s.headerSub}>Dein persönlicher Raum für Gedanken</Text>
+            </View>
+            <TouchableOpacity style={s.neuBtn} onPress={() => setAnsicht("neu")} activeOpacity={0.85}>
+              <Text style={s.neuBtnText}>+ Neu</Text>
+            </TouchableOpacity>
+          </View>
         </View>
-      ) : (
-        <FlatList
-          data={eintraege}
-          keyExtractor={item => item.id}
-          renderItem={renderEintrag}
-          contentContainerStyle={s.liste}
-          showsVerticalScrollIndicator={false}
-        />
-      )}
+
+        {eintraege.length === 0 ? (
+          <ScrollView contentContainerStyle={s.leer} showsVerticalScrollIndicator={false}>
+            <Text style={s.leerTitle}>Dein Journal wartet auf dich</Text>
+            <Text style={s.leerDesc}>Schreibe deinen ersten Eintrag und beginne deine Seelenreise.</Text>
+            <TouchableOpacity style={s.leerBtn} onPress={() => setAnsicht("neu")} activeOpacity={0.85}>
+              <Text style={s.leerBtnText}>Ersten Eintrag schreiben</Text>
+            </TouchableOpacity>
+          </ScrollView>
+        ) : (
+          <FlatList
+            data={eintraege}
+            keyExtractor={item => item.id}
+            renderItem={renderEintrag}
+            contentContainerStyle={s.liste}
+            showsVerticalScrollIndicator={false}
+          />
+        )}
+      </View>
     </ScreenContainer>
   );
 }
 
 const s = StyleSheet.create({
-  scroll: { flex: 1, backgroundColor: C.bg },
-  header: { backgroundColor: C.roseLight, padding: 20, paddingTop: 24, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  headerTitle: { fontSize: 24, fontWeight: "700", color: C.brown },
-  headerSub: { fontSize: 13, color: C.muted, marginTop: 3 },
-  neuBtn: { backgroundColor: C.rose, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 8 },
-  neuBtnText: { color: "#FFF", fontSize: 14, fontWeight: "700" },
-  liste: { padding: 16, gap: 12 },
-  eintragCard: { backgroundColor: C.card, borderRadius: 18, padding: 16, borderWidth: 1, borderColor: C.border },
-  eintragHeader: { flexDirection: "row", alignItems: "center", marginBottom: 10 },
-  eintragEmoji: { fontSize: 28, marginRight: 12 },
-  eintragMeta: { flex: 1 },
-  eintragDatum: { fontSize: 12, color: C.muted, marginBottom: 2 },
-  eintragStimmung: { fontSize: 14, fontWeight: "700", color: C.brown },
-  deleteBtn: { padding: 6 },
-  deleteBtnText: { fontSize: 14, color: C.muted },
-  eintragPrompt: { fontSize: 12, color: C.gold, fontStyle: "italic", marginBottom: 8 },
-  eintragText: { fontSize: 14, color: C.brownMid, lineHeight: 21 },
-  leer: { flex: 1, alignItems: "center", justifyContent: "center", padding: 32 },
-  leerEmoji: { fontSize: 56, marginBottom: 16 },
-  leerTitle: { fontSize: 20, fontWeight: "700", color: C.brown, marginBottom: 8, textAlign: "center" },
-  leerDesc: { fontSize: 14, color: C.muted, textAlign: "center", lineHeight: 21, marginBottom: 24 },
-  leerBtn: { backgroundColor: C.rose, borderRadius: 20, paddingHorizontal: 24, paddingVertical: 12 },
-  leerBtnText: { color: "#FFF", fontSize: 15, fontWeight: "700" },
-  // Neu-Ansicht
-  neuHeader: { backgroundColor: C.roseLight, padding: 20, paddingTop: 24 },
-  backBtn: { marginBottom: 8 },
-  backBtnText: { fontSize: 14, color: C.rose, fontWeight: "600" },
-  neuTitle: { fontSize: 22, fontWeight: "700", color: C.brown },
-  promptCard: { margin: 16, backgroundColor: C.goldLight, borderRadius: 16, padding: 16, borderWidth: 1, borderColor: "#E8D5B0" },
-  promptLabel: { fontSize: 12, fontWeight: "700", color: C.gold, marginBottom: 6 },
-  promptText: { fontSize: 16, color: C.brown, fontStyle: "italic", lineHeight: 24, marginBottom: 8 },
-  promptRefresh: { fontSize: 13, color: C.rose, fontWeight: "600" },
-  sectionLabel: { fontSize: 15, fontWeight: "700", color: C.brown, marginHorizontal: 16, marginBottom: 10, marginTop: 4 },
-  stimmungGrid: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 12, gap: 8, marginBottom: 16 },
-  stimmungBtn: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20, backgroundColor: C.card, borderWidth: 1.5, borderColor: C.border },
+  page: { flex: 1, backgroundColor: C.hell },
+  scroll: { flex: 1, backgroundColor: C.hell },
+  frame: { flex: 1, width: "100%", maxWidth: 860, alignSelf: "center" },
+  frameContent: { flexGrow: 1, width: "100%", maxWidth: 860, alignSelf: "center" },
+  header: { flexDirection: "row", flexWrap: "wrap", gap: 16, justifyContent: "space-between", alignItems: "center", marginTop: 18 },
+  headerCopy: { flexGrow: 1, flexShrink: 1, flexBasis: 230, minWidth: 0 },
+  headerTitle: { fontFamily: "CormorantGaramond", fontSize: 36, lineHeight: 40, color: C.bordeaux },
+  headerSub: { fontFamily: "Jost-Light", fontSize: 15, lineHeight: 23, color: C.wein, marginTop: 6 },
+  neuBtn: { backgroundColor: C.bordeaux, borderRadius: 99, minHeight: 46, paddingHorizontal: 22, paddingVertical: 11, justifyContent: "center" },
+  neuBtnText: { fontFamily: "Jost", color: C.hell, fontSize: 15, lineHeight: 22, textAlign: "center" },
+  liste: { padding: 20, gap: 14, paddingBottom: 40 },
+  eintragCard: { backgroundColor: C.rosa, borderRadius: 20, padding: 20, borderWidth: 1, borderColor: C.puder },
+  eintragHeader: { flexDirection: "row", alignItems: "center", marginBottom: 12 },
+  eintragEmoji: { fontSize: 26, marginRight: 12 },
+  eintragMeta: { flex: 1, minWidth: 0 },
+  eintragDatum: { fontFamily: "Jost-Light", fontSize: 13, lineHeight: 20, color: C.wein, marginBottom: 2 },
+  eintragStimmung: { fontFamily: "Jost", fontSize: 15, lineHeight: 22, color: C.bordeaux },
+  deleteBtn: { padding: 12, minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: 99 },
+  deleteBtnText: { fontFamily: "Jost", fontSize: 15, color: C.bordeaux },
+  eintragPrompt: { fontFamily: "Jost", fontSize: 14, lineHeight: 21, color: C.bordeaux, marginBottom: 10 },
+  eintragText: { fontFamily: "Jost-Light", fontSize: 16, color: C.wein, lineHeight: 25 },
+  leer: { flexGrow: 1, alignItems: "center", justifyContent: "center", padding: 24, paddingVertical: 48 },
+  leerTitle: { fontFamily: "CormorantGaramond", fontSize: 32, lineHeight: 37, color: C.bordeaux, marginBottom: 12, textAlign: "center" },
+  leerDesc: { fontFamily: "Jost-Light", fontSize: 16, color: C.wein, textAlign: "center", lineHeight: 24, marginBottom: 26, maxWidth: 400 },
+  leerBtn: { backgroundColor: C.bordeaux, borderRadius: 99, paddingHorizontal: 24, paddingVertical: 15, minHeight: 52, maxWidth: "100%", justifyContent: "center" },
+  leerBtnText: { fontFamily: "Jost", color: C.hell, fontSize: 16, lineHeight: 23, textAlign: "center" },
+  neuHeader: { backgroundColor: C.hell, padding: 22, paddingTop: 20, borderBottomWidth: 1, borderBottomColor: C.puder },
+  backRow: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  backBtn: { alignSelf: "flex-start", minHeight: 40, borderRadius: 99, paddingHorizontal: 15, paddingVertical: 9, backgroundColor: C.rosa, justifyContent: "center" },
+  backBtnText: { fontFamily: "Jost", fontSize: 14, lineHeight: 21, color: C.bordeaux },
+  neuTitle: { fontFamily: "CormorantGaramond", fontSize: 36, lineHeight: 41, color: C.bordeaux, marginTop: 18 },
+  promptCard: { margin: 20, backgroundColor: C.bordeaux, borderRadius: 20, padding: 22, borderWidth: 1, borderColor: C.gold },
+  promptLabel: { fontFamily: "Jost", fontSize: 12, lineHeight: 19, letterSpacing: 1.3, color: C.gold, marginBottom: 8 },
+  promptText: { fontFamily: "CormorantGaramond", fontSize: 28, color: C.hell, lineHeight: 34, marginBottom: 12 },
+  promptRefresh: { fontFamily: "Jost", fontSize: 14, lineHeight: 22, color: C.hell, paddingVertical: 7 },
+  sectionLabel: { fontFamily: "Jost", fontSize: 16, lineHeight: 24, color: C.wein, marginHorizontal: 20, marginBottom: 12, marginTop: 4 },
+  stimmungGrid: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 20, gap: 8, marginBottom: 20 },
+  stimmungBtn: { flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 14, paddingVertical: 10, minHeight: 44, borderRadius: 99, backgroundColor: C.rosa, borderWidth: 1, borderColor: C.puder },
+  stimmungSelected: { borderColor: C.bordeaux, backgroundColor: C.bordeaux },
   stimmungEmoji: { fontSize: 18 },
-  stimmungLabel: { fontSize: 13, color: C.muted, fontWeight: "600" },
-  textArea: { marginHorizontal: 16, backgroundColor: C.card, borderRadius: 16, padding: 16, fontSize: 15, color: C.brown, lineHeight: 23, minHeight: 160, borderWidth: 1, borderColor: C.border, marginBottom: 16 },
-  saveBtn: { marginHorizontal: 16, backgroundColor: C.rose, borderRadius: 14, paddingVertical: 16, alignItems: "center" },
-  saveBtnText: { color: "#FFF", fontSize: 16, fontWeight: "700" },
+  stimmungLabel: { fontFamily: "Jost", fontSize: 14, lineHeight: 21, color: C.wein, flexShrink: 1 },
+  stimmungLabelSelected: { color: C.hell },
+  textArea: { fontFamily: "Jost-Light", marginHorizontal: 20, backgroundColor: C.rosa, borderRadius: 18, padding: 18, fontSize: 16, color: C.wein, lineHeight: 25, minHeight: 190, borderWidth: 1, borderColor: C.puder, marginBottom: 20 },
+  saveBtn: { marginHorizontal: 20, backgroundColor: C.bordeaux, borderRadius: 99, paddingVertical: 16, paddingHorizontal: 20, minHeight: 54, alignItems: "center", justifyContent: "center" },
+  saveBtnText: { fontFamily: "Jost", color: C.hell, fontSize: 16, lineHeight: 23, textAlign: "center" },
 });

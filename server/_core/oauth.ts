@@ -3,6 +3,7 @@ import type { Express, Request, Response } from "express";
 import { getUserByOpenId, upsertUser } from "../db";
 import { getSessionCookieOptions } from "./cookies";
 import { sdk } from "./sdk";
+import { beginOAuth, consumeOAuthState } from "../security-rest-oauth";
 
 function getQueryParam(req: Request, key: string): string | undefined {
   const value = req.query[key];
@@ -62,17 +63,21 @@ function buildUserResponse(
 }
 
 export function registerOAuthRoutes(app: Express) {
+  app.use("/api/oauth", (_req, res, next) => { res.setHeader("Cache-Control", "no-store"); res.setHeader("Referrer-Policy", "no-referrer"); next(); });
+  app.post("/api/oauth/start", beginOAuth);
   app.get("/api/oauth/callback", async (req: Request, res: Response) => {
     const code = getQueryParam(req, "code");
     const state = getQueryParam(req, "state");
 
-    if (!code || !state) {
+    if (typeof code !== "string" || !code || code.length > 4096 || typeof state !== "string" || !state || state.length > 256) {
       res.status(400).json({ error: "code and state are required" });
       return;
     }
 
+    const redirectUri = consumeOAuthState(req, state, "web");
+    if (!redirectUri) { res.status(403).json({ error: "Anmeldestart fehlt oder ist abgelaufen" }); return; }
     try {
-      const tokenResponse = await sdk.exchangeCodeForToken(code, state);
+      const tokenResponse = await sdk.exchangeCodeForToken(code, redirectUri);
       const userInfo = await sdk.getUserInfo(tokenResponse.accessToken);
       await syncUser(userInfo);
       const sessionToken = await sdk.createSessionToken(userInfo.openId!, {
@@ -80,33 +85,31 @@ export function registerOAuthRoutes(app: Express) {
         expiresInMs: ONE_YEAR_MS,
       });
 
-      const cookieOptions = getSessionCookieOptions(req);
+      const cookieOptions = { ...getSessionCookieOptions(req), domain: undefined, sameSite: "lax" as const, secure: process.env.NODE_ENV === "production" || req.secure };
       res.cookie(COOKIE_NAME, sessionToken, { ...cookieOptions, maxAge: ONE_YEAR_MS });
 
       // Redirect to the frontend URL (Expo web on port 8081)
       // Cookie is set with parent domain so it works across both 3000 and 8081 subdomains
-      const frontendUrl =
-        process.env.EXPO_WEB_PREVIEW_URL ||
-        process.env.EXPO_PACKAGER_PROXY_URL ||
-        "http://localhost:8081";
+      const frontendUrl = process.env.PUBLIC_APP_ORIGIN || "https://www.app.dieseelenplanerin.de";
       res.redirect(302, frontendUrl);
     } catch (error) {
-      console.error("[OAuth] Callback failed", error);
+      console.error("[OAuth] Callback failed");
       res.status(500).json({ error: "OAuth callback failed" });
     }
   });
 
-  app.get("/api/oauth/mobile", async (req: Request, res: Response) => {
-    const code = getQueryParam(req, "code");
-    const state = getQueryParam(req, "state");
+  app.post("/api/oauth/mobile", async (req: Request, res: Response) => {
+    const { code, state } = req.body || {};
 
-    if (!code || !state) {
+    if (typeof code !== "string" || !code || code.length > 4096 || typeof state !== "string" || !state || state.length > 256) {
       res.status(400).json({ error: "code and state are required" });
       return;
     }
 
+    const redirectUri = consumeOAuthState(req, state, "native");
+    if (!redirectUri) { res.status(403).json({ error: "Anmeldestart fehlt oder ist abgelaufen" }); return; }
     try {
-      const tokenResponse = await sdk.exchangeCodeForToken(code, state);
+      const tokenResponse = await sdk.exchangeCodeForToken(code, redirectUri);
       const userInfo = await sdk.getUserInfo(tokenResponse.accessToken);
       const user = await syncUser(userInfo);
 
@@ -115,7 +118,7 @@ export function registerOAuthRoutes(app: Express) {
         expiresInMs: ONE_YEAR_MS,
       });
 
-      const cookieOptions = getSessionCookieOptions(req);
+      const cookieOptions = { ...getSessionCookieOptions(req), domain: undefined, sameSite: "lax" as const, secure: process.env.NODE_ENV === "production" || req.secure };
       res.cookie(COOKIE_NAME, sessionToken, { ...cookieOptions, maxAge: ONE_YEAR_MS });
 
       res.json({
@@ -123,13 +126,13 @@ export function registerOAuthRoutes(app: Express) {
         user: buildUserResponse(user),
       });
     } catch (error) {
-      console.error("[OAuth] Mobile exchange failed", error);
+      console.error("[OAuth] Mobile exchange failed");
       res.status(500).json({ error: "OAuth mobile exchange failed" });
     }
   });
 
   app.post("/api/auth/logout", (req: Request, res: Response) => {
-    const cookieOptions = getSessionCookieOptions(req);
+    const cookieOptions = { ...getSessionCookieOptions(req), domain: undefined, sameSite: "lax" as const, secure: process.env.NODE_ENV === "production" || req.secure };
     res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
     res.json({ success: true });
   });
@@ -140,7 +143,7 @@ export function registerOAuthRoutes(app: Express) {
       const user = await sdk.authenticateRequest(req);
       res.json({ user: buildUserResponse(user) });
     } catch (error) {
-      console.error("[Auth] /api/auth/me failed:", error);
+      console.error("[Auth] /api/auth/me failed");
       res.status(401).json({ error: "Not authenticated", user: null });
     }
   });
@@ -162,12 +165,12 @@ export function registerOAuthRoutes(app: Express) {
       const token = authHeader.slice("Bearer ".length).trim();
 
       // Set cookie for this domain (3000-xxx)
-      const cookieOptions = getSessionCookieOptions(req);
+      const cookieOptions = { ...getSessionCookieOptions(req), domain: undefined, sameSite: "lax" as const, secure: process.env.NODE_ENV === "production" || req.secure };
       res.cookie(COOKIE_NAME, token, { ...cookieOptions, maxAge: ONE_YEAR_MS });
 
       res.json({ success: true, user: buildUserResponse(user) });
     } catch (error) {
-      console.error("[Auth] /api/auth/session failed:", error);
+      console.error("[Auth] /api/auth/session failed");
       res.status(401).json({ error: "Invalid token" });
     }
   });

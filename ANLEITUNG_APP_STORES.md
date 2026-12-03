@@ -104,7 +104,7 @@ Sobald der Build fertig ist, wird dort eine IPA-Datei zum Download bereitstehen.
 ### Schritt 2: App Store Connect öffnen
 
 1. Öffne https://appstoreconnect.apple.com
-2. Melde dich mit deiner Apple ID an: **laramwille@gmail.com**
+2. Melde dich mit deiner Apple ID an: **[private Apple-ID entfernt]**
 3. Klicke auf **„Meine Apps"** → **„+"** → **„Neue App"**
 
 ### Schritt 3: Neue App anlegen

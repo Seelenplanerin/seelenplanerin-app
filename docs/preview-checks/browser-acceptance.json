@@ -1,0 +1,119 @@
+{
+  "base": "https://8081-ia4qzma8m5vxkwvxkb6r2-64b733ed.us5.manus.computer",
+  "results": [
+    {
+      "width": 375,
+      "variant": "nein",
+      "offer": "klang",
+      "persisted": true,
+      "futureLocked": true,
+      "answersNotTransmitted": true
+    },
+    {
+      "width": 375,
+      "variant": "idee",
+      "offer": "akademie",
+      "persisted": true,
+      "futureLocked": true,
+      "answersNotTransmitted": true
+    },
+    {
+      "width": 375,
+      "variant": "voll",
+      "offer": "table",
+      "persisted": true,
+      "futureLocked": true,
+      "answersNotTransmitted": true
+    },
+    {
+      "width": 1280,
+      "variant": "nein",
+      "offer": "klang",
+      "persisted": true,
+      "futureLocked": true,
+      "answersNotTransmitted": true
+    },
+    {
+      "width": 1280,
+      "variant": "idee",
+      "offer": "akademie",
+      "persisted": true,
+      "futureLocked": true,
+      "answersNotTransmitted": true
+    },
+    {
+      "width": 1280,
+      "variant": "voll",
+      "offer": "table",
+      "persisted": true,
+      "futureLocked": true,
+      "answersNotTransmitted": true
+    }
+  ],
+  "navigation": [
+    {
+      "width": 375,
+      "tab": "Heute",
+      "url": "https://8081-ia4qzma8m5vxkwvxkb6r2-64b733ed.us5.manus.computer/"
+    },
+    {
+      "width": 375,
+      "tab": "Seelenplan",
+      "url": "https://8081-ia4qzma8m5vxkwvxkb6r2-64b733ed.us5.manus.computer/seelenplan"
+    },
+    {
+      "width": 375,
+      "tab": "Mit Lara",
+      "url": "https://8081-ia4qzma8m5vxkwvxkb6r2-64b733ed.us5.manus.computer/lara"
+    },
+    {
+      "width": 375,
+      "tab": "Ich",
+      "url": "https://8081-ia4qzma8m5vxkwvxkb6r2-64b733ed.us5.manus.computer/ich"
+    },
+    {
+      "width": 1280,
+      "tab": "Heute",
+      "url": "https://8081-ia4qzma8m5vxkwvxkb6r2-64b733ed.us5.manus.computer/"
+    },
+    {
+      "width": 1280,
+      "tab": "Seelenplan",
+      "url": "https://8081-ia4qzma8m5vxkwvxkb6r2-64b733ed.us5.manus.computer/seelenplan"
+    },
+    {
+      "width": 1280,
+      "tab": "Mit Lara",
+      "url": "https://8081-ia4qzma8m5vxkwvxkb6r2-64b733ed.us5.manus.computer/lara"
+    },
+    {
+      "width": 1280,
+      "tab": "Ich",
+      "url": "https://8081-ia4qzma8m5vxkwvxkb6r2-64b733ed.us5.manus.computer/ich"
+    }
+  ],
+  "links": [
+    {
+      "offer": "klang",
+      "correctOrderAndTargets": true
+    },
+    {
+      "offer": "akademie",
+      "correctOrderAndTargets": true
+    },
+    {
+      "offer": "table",
+      "correctOrderAndTargets": true
+    }
+  ],
+  "errors": [],
+  "card": {
+    "number": 12,
+    "manualReveal": true,
+    "stableAfterReload": true
+  },
+  "premium": {
+    "anonymousBlocked": true,
+    "forgedStorageBlocked": true
+  }
+}

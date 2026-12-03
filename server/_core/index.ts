@@ -13,20 +13,20 @@ import { registerOAuthRoutes } from "./oauth";
 import { appRouter } from "../routers";
 import { createContext } from "./context";
 import multer from "multer";
-import { storagePut, storageGetUploadUrl } from "../storage";
-import { runMigrations } from "../db-migrate";
+import { storagePut } from "../storage";
+import { issueAudioUploadGrant } from "../security-rest-upload";
 import seelenjournalRoutes from "../seelenjournal-routes";
 import { startDailyPushCron, sendDailyImpulsPush } from "../daily-push";
 import { sendPortaltagPush, isPortaltag } from "../portaltage";
 import { registerRauhnaechteAccessRoutes } from "../rauhnaechte-access";
 import { registerRauhAdminAuth } from "../rauhnaechte-admin-auth";
+import { registerPrivateAudioRoutes } from "../private-audio";
+import { restCors, restSecurityGate } from "../security-rest-policy";
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise((resolve) => {
     const server = net.createServer();
-    server.listen(port, () => {
-      server.close(() => resolve(true));
-    });
+    server.listen(port, () => server.close(() => resolve(true)));
     server.on("error", () => resolve(false));
   });
 }
@@ -57,64 +57,53 @@ function getWebDistPath(): string {
   return cwdDist;
 }
 
-async function startServer() {
-  // Auto-migrate database on startup (non-blocking with background retry)
-  (async () => {
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      try {
-        await runMigrations();
-        console.log("[db] Migrations completed successfully");
-        return;
-      } catch (err: any) {
-        console.error(`[db] Migration attempt ${attempt}/3 failed:`, err.message || err);
-        if (attempt < 3) {
-          console.log(`[db] Retrying migration in 10 seconds...`);
-          await new Promise(r => setTimeout(r, 10000));
-        } else {
-          console.error("[db] All migration attempts failed. Use /api/run-migrations to retry manually.");
-        }
-      }
-    }
-  })();
-
+export function createRestApp() {
+  const previewOnly = process.env.SEELENPLAN_PREVIEW === "1" || process.env.NODE_ENV !== "production";
+  // Migrations are deliberately never executed by application startup or HTTP.
   const app = express();
-  const server = createServer(app);
-  app.set("trust proxy", 1);
+  app.set("case sensitive routing", true);
+  // Only trust the documented reverse-proxy hop when explicitly configured.
+  app.set("trust proxy", process.env.TRUST_PROXY_HOPS === "1" ? 1 : false);
 
-  // Enable CORS for all routes - reflect the request origin to support credentials
+  app.disable("x-powered-by");
+  app.use(restCors);
+  if (previewOnly) {
+    app.use("/api", (req, res, next) => {
+      const procedures = req.path.startsWith("/trpc/") ? req.path.slice(6).split(",") : [];
+      const safeProcedures = new Set([
+        "meditations.publicList", "communityUsers.login", "communityUsers.me",
+        "communityUsers.logout", "meditations.list", "meditations.premiumMedia",
+      ]);
+      const safeHealth = req.method === "GET" && req.path === "/health";
+      const safeRead = req.method === "GET" && procedures.length > 0 && procedures.every(p => safeProcedures.has(p));
+      const safeLogin = req.method === "POST" && procedures.length > 0 && procedures.every(p => ["communityUsers.login", "communityUsers.logout"].includes(p));
+      const safePrivateAudio =
+        (req.method === "GET" && /^\/private-audio\/(?:mantra|[1-9]\d*)(?:\/(?:ticket|playback))?$/.test(req.path)) ||
+        (req.method === "HEAD" && /^\/private-audio\/(?:mantra|[1-9]\d*)$/.test(req.path));
+      if (safeHealth || safeRead || safeLogin || safePrivateAudio) return next();
+      res.status(403).json({ error: "In dieser unveröffentlichten Vorschau sind Datenänderungen, Versand und Verwaltung deaktiviert." });
+    });
+    console.log("[preview] Read-only: migrations, writes, email and push disabled.");
+  }
+
   app.use((req, res, next) => {
-    const origin = req.headers.origin;
-    if (origin) {
-      res.header("Access-Control-Allow-Origin", origin);
-    }
-    res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-    res.header(
-      "Access-Control-Allow-Headers",
-      "Origin, X-Requested-With, Content-Type, Accept, Authorization",
-    );
-    res.header("Access-Control-Allow-Credentials", "true");
-
-    // Handle preflight requests
-    if (req.method === "OPTIONS") {
-      res.sendStatus(200);
-      return;
-    }
+    if (/^\/api(?:\/|$)/i.test(req.path)) return restSecurityGate(req, res, next);
     next();
   });
+  app.use(express.json({ limit: "1mb" }));
+  app.use(express.urlencoded({ limit: "1mb", extended: false }));
 
-  app.use(express.json({ limit: "250mb" }));
-  app.use(express.urlencoded({ limit: "250mb", extended: true }));
-
+  registerPrivateAudioRoutes(app);
   registerOAuthRoutes(app);
   registerRauhnaechteAccessRoutes(app);
   registerRauhAdminAuth(app);
 
   app.get("/api/health", (_req, res) => {
-    res.json({ ok: true, timestamp: Date.now() });
+    res.json({ ok: true });
   });
 
   app.get("/healthz", (_req, res) => {
-    res.json({ ok: true, mode: "render-direct-api" });
+    res.json({ ok: true });
   });
 
   app.get("/api/readiness", async (_req, res) => {
@@ -172,49 +161,24 @@ async function startServer() {
     });
   }
 
-  // Audio-Proxy-Route: Streamt externe Audio-Dateien mit CORS-Headern
-  // Lösung für iOS Safari CORS-Problem bei externen Audio-URLs
-  app.get("/api/audio-proxy", async (req, res) => {
-    const url = req.query.url as string;
-    if (!url || !url.startsWith("https://")) {
-      res.status(400).json({ error: "Invalid URL" });
-      return;
-    }
-    try {
-      const response = await fetch(url);
-      if (!response.ok) {
-        res.status(response.status).json({ error: "Upstream error" });
-        return;
-      }
-      const contentType = response.headers.get("content-type") || "audio/mpeg";
-      const contentLength = response.headers.get("content-length");
-      res.setHeader("Content-Type", contentType);
-      res.setHeader("Access-Control-Allow-Origin", "*");
-      res.setHeader("Accept-Ranges", "bytes");
-      if (contentLength) res.setHeader("Content-Length", contentLength);
-      const buffer = await response.arrayBuffer();
-      res.send(Buffer.from(buffer));
-    } catch (err) {
-      res.status(500).json({ error: "Proxy error" });
-    }
-  });
+  // Legacy open audio proxy is disabled by restSecurityGate; use authenticated private-audio routes.
 
   // Presigned Upload URL - Client lädt direkt zum Storage hoch (umgeht Render-Proxy-Limit)
   app.post("/api/get-upload-url", express.json(), async (req, res) => {
     try {
       const { fileName, mimeType } = req.body;
-      if (!fileName) {
+      if (typeof fileName !== "string" || !fileName || fileName.length > 255) {
         res.status(400).json({ success: false, error: "fileName fehlt" });
         return;
       }
       const randomSuffix = Math.random().toString(36).slice(2, 8);
       const safeName = (fileName || "audio.mp3").replace(/[^a-zA-Z0-9._-]/g, "_");
       const fileKey = `audio/${safeName}-${randomSuffix}`;
-      const result = await storageGetUploadUrl(fileKey, mimeType || "audio/mpeg");
+      const result = issueAudioUploadGrant(fileName, mimeType || "audio/mpeg");
       res.json({ success: true, ...result });
     } catch (err: any) {
-      console.error("Get upload URL error:", err);
-      res.status(500).json({ success: false, error: err.message || "Fehler beim Erstellen der Upload-URL" });
+      // Fail closed: the storage proxy does not provide delegated upload grants.
+      res.status(503).json({ success: false, error: "Direktupload ist deaktiviert. Sicheren Serverupload verwenden." });
     }
   });
 
@@ -222,7 +186,7 @@ async function startServer() {
   app.post("/api/confirm-upload", express.json(), async (req, res) => {
     try {
       const { key } = req.body;
-      if (!key) {
+      if (typeof key !== "string" || !/^audio\/[a-zA-Z0-9._-]+$/.test(key)) {
         res.status(400).json({ success: false, error: "key fehlt" });
         return;
       }
@@ -230,8 +194,8 @@ async function startServer() {
       const result = await storageGet(key);
       res.json({ success: true, url: result.url, key: result.key });
     } catch (err: any) {
-      console.error("Confirm upload error:", err);
-      res.status(500).json({ success: false, error: err.message || "Fehler" });
+      console.error("Confirm upload error:");
+      res.status(500).json({ success: false, error: "Anfrage fehlgeschlagen" });
     }
   });
 
@@ -240,254 +204,26 @@ async function startServer() {
   app.post("/api/upload-audio", upload.single("file"), async (req, res) => {
     try {
       const file = req.file;
-      if (!file) {
+      if (!file || !["audio/mpeg", "audio/mp4", "audio/wav", "audio/x-wav", "audio/ogg", "audio/webm"].includes(file.mimetype)) {
         res.status(400).json({ success: false, error: "Keine Datei hochgeladen" });
         return;
       }
       const randomSuffix = Math.random().toString(36).slice(2, 8);
       const safeName = (file.originalname || "audio.mp3").replace(/[^a-zA-Z0-9._-]/g, "_");
-      const fileKey = `audio/${safeName}-${randomSuffix}`;
+      const grant = (req as any).audioUploadGrant;
+      if (grant && file.mimetype !== grant.mimeType) { res.status(400).json({ error: "Dateityp stimmt nicht mit Uploadticket überein" }); return; }
+      const fileKey = grant?.key || `audio/${safeName}-${randomSuffix}`;
       const result = await storagePut(fileKey, file.buffer, file.mimetype || "audio/mpeg");
       res.json({ success: true, url: result.url, key: result.key });
     } catch (err: any) {
-      console.error("Upload error:", err);
-      res.status(500).json({ success: false, error: err.message || "Upload fehlgeschlagen" });
+      console.error("Upload error:");
+      res.status(500).json({ success: false, error: "Upload fehlgeschlagen" });
     }
   });
 
 
-  // Manueller Migrations-Endpunkt (für den Fall dass die Auto-Migration beim Start fehlschlägt)
-  app.get("/api/run-migrations", async (_req, res) => {
-    try {
-      console.log("[api] Manual migration triggered via /api/run-migrations");
-      await runMigrations();
-      res.json({ success: true, message: "Migrations completed successfully" });
-    } catch (err: any) {
-      console.error("[api] Manual migration failed:", err);
-      res.status(500).json({ success: false, error: err.message });
-    }
-  });
-
-  // E-Mail-Test-Endpunkt (zum Debuggen der SMTP-Konfiguration)
-  app.get("/api/test-email", async (_req, res) => {
-    try {
-      const smtpHost = process.env.SMTP_HOST;
-      const smtpUser = process.env.SMTP_USER;
-      const smtpPass = process.env.SMTP_PASS ? "***SET***" : "NOT SET";
-      const smtpPort = process.env.SMTP_PORT || "587";
-      const smtpFromName = process.env.SMTP_FROM_NAME || "Die Seelenplanerin";
-      
-      console.log(`[test-email] SMTP Config: host=${smtpHost}, user=${smtpUser}, pass=${smtpPass}, port=${smtpPort}`);
-      
-      if (!smtpHost || !smtpUser || !process.env.SMTP_PASS) {
-        res.json({
-          success: false,
-          error: "SMTP nicht konfiguriert",
-          config: { host: smtpHost || "NOT SET", user: smtpUser || "NOT SET", pass: smtpPass, port: smtpPort }
-        });
-        return;
-      }
-      
-      // Versuche eine Test-E-Mail zu senden
-      const nodemailer = await import("nodemailer");
-      const transporter = nodemailer.default.createTransport({
-        host: smtpHost,
-        port: parseInt(smtpPort),
-        secure: parseInt(smtpPort) === 465,
-        auth: { user: smtpUser, pass: process.env.SMTP_PASS },
-      });
-      
-      // Nur Verbindung testen, keine E-Mail senden
-      await transporter.verify();
-      console.log(`[test-email] SMTP-Verbindung erfolgreich!`);
-      
-      res.json({
-        success: true,
-        message: "SMTP-Verbindung erfolgreich",
-        config: { host: smtpHost, user: smtpUser, pass: smtpPass, port: smtpPort, fromName: smtpFromName }
-      });
-    } catch (err: any) {
-      console.error("[test-email] Fehler:", err);
-      res.json({
-        success: false,
-        error: err.message,
-        config: {
-          host: process.env.SMTP_HOST || "NOT SET",
-          user: process.env.SMTP_USER || "NOT SET",
-          pass: process.env.SMTP_PASS ? "***SET***" : "NOT SET",
-          port: process.env.SMTP_PORT || "587"
-        }
-      });
-    }
-  });
-
-  // DB-Reset-Endpunkt: Setzt die Datenbankverbindung zurück (bei hängenden Queries)
-  app.get("/api/db-reset", async (_req, res) => {
-    try {
-      console.log("[api] DB connection reset triggered");
-      const { resetDb } = await import("../db");
-      resetDb();
-      // Teste die neue Verbindung
-      const { getDb } = await import("../db");
-      const db = await getDb();
-      if (db) {
-        res.json({ success: true, message: "DB-Verbindung zurückgesetzt und neu verbunden" });
-      } else {
-        res.json({ success: false, message: "DB-Verbindung zurückgesetzt, aber Neuverbindung fehlgeschlagen" });
-      }
-    } catch (err: any) {
-      res.status(500).json({ success: false, error: err.message });
-    }
-  });
-
-  // DB-Diagnose: Testet DB-Verbindung mit verschiedenen SSL-Modi
-  app.get("/api/db-diagnose", async (_req, res) => {
-    const results: any = { timestamp: new Date().toISOString() };
-    const dbUrl = process.env.DATABASE_URL;
-    if (!dbUrl) { res.json({ success: false, error: "DATABASE_URL nicht gesetzt" }); return; }
-    
-    // Mask the URL for logging
-    results.db_url_masked = dbUrl.replace(/:[^:@]+@/, ':***@').substring(0, 80);
-    results.is_render_internal = !!(dbUrl.includes('.render.com') || dbUrl.match(/dpg-[a-z0-9]+-a/));
-    
-    const pgModule = await import("postgres");
-    const postgres = pgModule.default;
-    
-    // Try both SSL modes with aggressive timeout
-    for (const sslMode of [false, 'require', { rejectUnauthorized: false }] as any[]) {
-      const label = sslMode === false ? 'no-ssl' : (sslMode === 'require' ? 'ssl-require' : 'ssl-no-verify');
-      try {
-        const testSql = postgres(dbUrl, { ssl: sslMode, max: 1, connect_timeout: 5, idle_timeout: 3 });
-        const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('TIMEOUT 8s')), 8000));
-        const query = testSql`SELECT 1 as test, now() as server_time, current_database() as db_name`.then(async (r: any) => {
-          await testSql.end({ timeout: 3 });
-          return r;
-        });
-        const r = await Promise.race([query, timeout]) as any;
-        results[label] = { ok: true, time: r[0]?.server_time, db: r[0]?.db_name };
-        // If this mode works, also check tables
-        try {
-          const testSql2 = postgres(dbUrl, { ssl: sslMode, max: 1, connect_timeout: 5 });
-          const timeout2 = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('TIMEOUT')), 5000));
-          const tables = await Promise.race([
-            testSql2`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name LIKE 'seelenjournal%'`.then(async (r: any) => { await testSql2.end({ timeout: 3 }); return r; }),
-            timeout2
-          ]) as any;
-          results.sj_tables = tables.map((t: any) => t.table_name);
-        } catch (e: any) {
-          results.sj_tables_error = e.message;
-        }
-        // Test raw SELECT on seelenjournal_clients
-        try {
-          const testSql3 = postgres(dbUrl, { ssl: sslMode, max: 1, connect_timeout: 5 });
-          const timeout3 = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('SELECT TIMEOUT 8s')), 8000));
-          const rows = await Promise.race([
-            testSql3`SELECT id, email, name FROM seelenjournal_clients LIMIT 5`.then(async (r: any) => { await testSql3.end({ timeout: 3 }); return r; }),
-            timeout3
-          ]) as any;
-          results.sj_clients_select = { ok: true, count: rows.length, rows: rows.map((r: any) => ({ id: r.id, email: r.email, name: r.name })) };
-        } catch (e: any) {
-          results.sj_clients_select = { ok: false, error: e.message };
-        }
-        // Test raw INSERT on seelenjournal_clients (then rollback)
-        try {
-          const testSql4 = postgres(dbUrl, { ssl: sslMode, max: 1, connect_timeout: 5 });
-          const timeout4 = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('INSERT TIMEOUT 8s')), 8000));
-          const insertResult = await Promise.race([
-            testSql4.begin(async (tx: any) => {
-              const r = await tx`INSERT INTO seelenjournal_clients (email, password, name, "isActive", "createdAt") VALUES ('__test__@test.com', 'test', 'Test', 1, now()) RETURNING id`;
-              // Rollback by throwing
-              throw { __rollback: true, id: r[0]?.id };
-            }).catch((e: any) => {
-              if (e.__rollback) return { rolled_back: true, would_have_id: e.id };
-              throw e;
-            }).then(async (r: any) => { await testSql4.end({ timeout: 3 }); return r; }),
-            timeout4
-          ]) as any;
-          results.sj_clients_insert = { ok: true, ...insertResult };
-        } catch (e: any) {
-          results.sj_clients_insert = { ok: false, error: e.message };
-        }
-        // Check for locks on seelenjournal tables
-        try {
-          const testSql5 = postgres(dbUrl, { ssl: sslMode, max: 1, connect_timeout: 5 });
-          const timeout5 = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('LOCKS TIMEOUT 5s')), 5000));
-          const locks = await Promise.race([
-            testSql5`
-              SELECT l.pid, l.locktype, l.mode, l.granted, a.state, a.query, c.relname
-              FROM pg_locks l
-              JOIN pg_stat_activity a ON l.pid = a.pid
-              LEFT JOIN pg_class c ON l.relation = c.oid
-              WHERE c.relname LIKE 'seelenjournal%'
-              LIMIT 20
-            `.then(async (r: any) => { await testSql5.end({ timeout: 3 }); return r; }),
-            timeout5
-          ]) as any;
-          results.sj_locks = locks.map((l: any) => ({ pid: l.pid, type: l.locktype, mode: l.mode, granted: l.granted, state: l.state, table: l.relname, query: l.query?.substring(0, 100) }));
-        } catch (e: any) {
-          results.sj_locks_error = e.message;
-        }
-        // Check all active connections
-        try {
-          const testSql6 = postgres(dbUrl, { ssl: sslMode, max: 1, connect_timeout: 5 });
-          const timeout6 = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('TIMEOUT')), 5000));
-          const conns = await Promise.race([
-            testSql6`SELECT pid, state, query, wait_event_type, wait_event, now() - query_start as duration FROM pg_stat_activity WHERE datname = current_database() ORDER BY query_start`.then(async (r: any) => { await testSql6.end({ timeout: 3 }); return r; }),
-            timeout6
-          ]) as any;
-          results.all_connections = conns.map((c: any) => ({ pid: c.pid, state: c.state, query: c.query?.substring(0, 100), wait: c.wait_event_type ? `${c.wait_event_type}:${c.wait_event}` : null, duration: String(c.duration) }));
-        } catch (e: any) {
-          results.all_connections_error = e.message;
-        }
-        break; // Found working mode
-      } catch (e: any) {
-        results[label] = { ok: false, error: e.message };
-      }
-    }
-    
-    results.success = true;
-    res.json(results);
-  });
-
-  // Kill stuck DB transactions - tries multiple SSL modes
-  app.get("/api/db-kill-stuck", async (_req, res) => {
-    const dbUrl = process.env.DATABASE_URL;
-    if (!dbUrl) { res.json({ success: false, error: "DATABASE_URL nicht gesetzt" }); return; }
-    
-    const pgModule = await import("postgres");
-    const postgres = pgModule.default;
-    
-    // Try each SSL mode until one works
-    for (const sslMode of [false, 'require', { rejectUnauthorized: false }] as any[]) {
-      try {
-        const sql = postgres(dbUrl, { ssl: sslMode, max: 1, connect_timeout: 5 });
-        const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('TIMEOUT 8s')), 8000));
-        
-        const doWork = async () => {
-          // Kill all non-idle and idle-in-transaction connections
-          const stuck = await sql`
-            SELECT pid, state, query FROM pg_stat_activity 
-            WHERE pid != pg_backend_pid() AND (state != 'idle' OR state = 'idle in transaction')
-          `;
-          const killed: number[] = [];
-          for (const q of stuck) {
-            try { await sql`SELECT pg_terminate_backend(${q.pid})`; killed.push(q.pid); } catch (e) {}
-          }
-          await sql.end({ timeout: 3 });
-          return { killed, stuck_count: stuck.length };
-        };
-        
-        const result = await Promise.race([doWork(), timeout]) as any;
-        const { resetDb } = await import("../db");
-        resetDb();
-        res.json({ success: true, ssl_mode: String(sslMode), ...result, message: `${result.killed.length} Verbindungen beendet` });
-        return;
-      } catch (e: any) {
-        continue; // Try next SSL mode
-      }
-    }
-    res.status(500).json({ success: false, error: "Keine DB-Verbindung m\u00f6glich (alle SSL-Modi fehlgeschlagen)" });
-  });
+  // Historical HTTP migration/SMTP/DB-reset/diagnose/kill routes were removed.
+  // restSecurityGate responds 410 to every method before imports or side effects.
 
   // Seelenjournal REST API (separates JWT-System)
   app.use("/api/seelenjournal", seelenjournalRoutes);
@@ -496,15 +232,18 @@ async function startServer() {
   app.post("/api/web-push/subscribe", express.json(), async (req, res) => {
     try {
       const { subscription } = req.body;
-      if (!subscription || !subscription.endpoint) {
+      if (!subscription || typeof subscription.endpoint !== "string" || subscription.endpoint.length > 2048 || !subscription.keys || typeof subscription.keys.p256dh !== "string" || typeof subscription.keys.auth !== "string" || subscription.keys.p256dh.length > 256 || subscription.keys.auth.length > 128) {
         return res.status(400).json({ success: false, error: "Keine Subscription angegeben" });
       }
+      let endpoint: URL;
+      try { endpoint = new URL(subscription.endpoint); } catch { return res.status(400).json({ error: "Ungültige Subscription" }); }
+      if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password || endpoint.port || !(endpoint.hostname === "fcm.googleapis.com" || endpoint.hostname === "updates.push.services.mozilla.com" || endpoint.hostname.endsWith(".push.apple.com"))) return res.status(400).json({ error: "Ungültiger Pushdienst" });
       const { saveWebPushSubscription } = await import("../db");
       await saveWebPushSubscription(subscription.endpoint, JSON.stringify(subscription));
       res.json({ success: true });
     } catch (error: any) {
-      console.error("[WebPush] Subscribe-Fehler:", error.message);
-      res.status(500).json({ success: false, error: error.message });
+      console.error("[WebPush] Subscribe-Fehler:");
+      res.status(500).json({ success: false, error: "Anfrage fehlgeschlagen" });
     }
   });
 
@@ -512,15 +251,15 @@ async function startServer() {
   app.post("/api/web-push/send", express.json(), async (req, res) => {
     try {
       const { title, body, url } = req.body;
-      if (!title || !body) {
+      if (typeof title !== "string" || typeof body !== "string" || !title || !body || title.length > 200 || body.length > 2000) {
         return res.status(400).json({ success: false, error: "Titel und Text erforderlich" });
       }
       const { sendWebPushToAll } = await import("../web-push");
       const result = await sendWebPushToAll({ title, body, url: url || "https://www.app.dieseelenplanerin.de" });
       res.json({ success: true, ...result });
     } catch (error: any) {
-      console.error("[WebPush] Send-Fehler:", error.message);
-      res.status(500).json({ success: false, error: error.message });
+      console.error("[WebPush] Send-Fehler:");
+      res.status(500).json({ success: false, error: "Anfrage fehlgeschlagen" });
     }
   });
 
@@ -528,54 +267,20 @@ async function startServer() {
   app.post("/api/raunaechte-waitlist", express.json(), async (req, res) => {
     try {
       const { email } = req.body;
-      if (!email || !email.includes("@")) {
+      if (typeof email !== "string" || email.length > 320 || !/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(email.trim())) {
         return res.status(400).json({ success: false, error: "Ungültige E-Mail" });
       }
       const { addRaunaechteWaitlist } = await import("../db");
       await addRaunaechteWaitlist(email.toLowerCase().trim());
-
-      // E-Mail-Benachrichtigung an Lara senden
-      try {
-        const smtpHost = process.env.SMTP_HOST;
-        const smtpUser = process.env.SMTP_USER;
-        const smtpPass = process.env.SMTP_PASS;
-        const smtpPort = process.env.SMTP_PORT || "587";
-        const smtpFromName = process.env.SMTP_FROM_NAME || "Die Seelenplanerin";
-        if (smtpHost && smtpUser && smtpPass) {
-          const nodemailer = await import("nodemailer");
-          const transporter = nodemailer.default.createTransport({
-            host: smtpHost,
-            port: parseInt(smtpPort),
-            secure: parseInt(smtpPort) === 465,
-            auth: { user: smtpUser, pass: smtpPass },
-          });
-          await transporter.sendMail({
-            from: `"${smtpFromName}" <${smtpUser}>`,
-            to: "laramwille@gmail.com",
-            subject: "\u2728 Neue Rauhn\u00e4chte-Warteliste Anmeldung",
-            html: `<div style="font-family: Georgia, serif; max-width: 500px; margin: 0 auto; padding: 30px; background: #FFF8F0; border-radius: 12px;">
-              <h2 style="color: #8B6F47; margin-bottom: 16px;">Neue Warteliste-Anmeldung \u2728</h2>
-              <p style="color: #5C4A32; font-size: 16px;">Jemand hat sich f\u00fcr die <strong>Rauhn\u00e4chte-Begleitung</strong> auf die Warteliste eingetragen:</p>
-              <div style="background: white; padding: 16px; border-radius: 8px; margin: 16px 0; border-left: 4px solid #C4956A;">
-                <p style="color: #5C4A32; font-size: 18px; margin: 0;"><strong>${email.toLowerCase().trim()}</strong></p>
-              </div>
-              <p style="color: #8B6F47; font-size: 14px;">Liebe Gr\u00fc\u00dfe, deine App \ud83c\udf19</p>
-            </div>`,
-          });
-          console.log(`[Waitlist] Benachrichtigung gesendet für: ${email}`);
-        }
-      } catch (mailErr: any) {
-        console.error("[Waitlist] E-Mail-Benachrichtigung fehlgeschlagen:", mailErr.message);
-      }
-
+      // Public registration must not trigger mail or expose addresses; administrators inspect the protected list.
       res.json({ success: true });
     } catch (error: any) {
       // Duplicate email is fine
       if (error.message?.includes("Duplicate")) {
         return res.json({ success: true, message: "Bereits eingetragen" });
       }
-      console.error("[Waitlist] Fehler:", error.message);
-      res.status(500).json({ success: false, error: error.message });
+      console.error("[Waitlist] Fehler:");
+      res.status(500).json({ success: false, error: "Anfrage fehlgeschlagen" });
     }
   });
 
@@ -586,7 +291,7 @@ async function startServer() {
       const count = await getWebPushSubscriptionCount();
       res.json({ success: true, count });
     } catch (error: any) {
-      res.status(500).json({ success: false, error: error.message });
+      res.status(500).json({ success: false, error: "Anfrage fehlgeschlagen" });
     }
   });
 
@@ -597,6 +302,37 @@ async function startServer() {
       createContext,
     }),
   );
+
+  // Manueller Trigger für Tagesimpuls-Push (zum Testen)
+  app.post("/api/send-daily-impuls", async (_req, res) => {
+    try {
+      await sendDailyImpulsPush();
+      res.json({ success: true, message: "Tagesimpuls-Push gesendet" });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: "Anfrage fehlgeschlagen" });
+    }
+  });
+
+  // Manueller Trigger für Portaltag-Push (zum Testen)
+  app.post("/api/send-portaltag-push", async (_req, res) => {
+    try {
+      const heute = isPortaltag();
+      if (!heute) { res.json({ success: true, isPortaltag: false, sent: false }); return; }
+      await sendPortaltagPush();
+      res.json({ success: true, message: "Portaltag-Push gesendet", isPortaltag: heute });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: "Anfrage fehlgeschlagen" });
+    }
+  });
+
+  // Status-Endpoint: Nächster Portaltag
+  app.get("/api/portaltage-status", (_req, res) => {
+    const heute = isPortaltag();
+    res.json({ success: true, isPortaltagHeute: heute });
+  });
+
+  app.use("/api", (_req, res) => res.status(404).json({ error: "API-Endpunkt nicht gefunden" }));
+  // Final API 404 is registered after all API routes below.
 
   // Serve public assets (PWA manifest, icons, apple-touch-icon)
   const publicPath = path.join(__dirname, "..", "..", "public");
@@ -643,47 +379,18 @@ async function startServer() {
     });
   }
 
+  return { app, previewOnly };
+}
+
+async function startServer() {
+  const { app, previewOnly } = createRestApp();
+  const server = createServer(app);
   const preferredPort = parseInt(process.env.PORT || "3000");
   const port = await findAvailablePort(preferredPort);
-
-  if (port !== preferredPort) {
-    console.log(`Port ${preferredPort} is busy, using port ${port} instead`);
-  }
-
-  // Manueller Trigger für Tagesimpuls-Push (zum Testen)
-  app.post("/api/send-daily-impuls", async (_req, res) => {
-    try {
-      await sendDailyImpulsPush();
-      res.json({ success: true, message: "Tagesimpuls-Push gesendet" });
-    } catch (err: any) {
-      res.status(500).json({ success: false, error: err.message });
-    }
-  });
-
-  // Manueller Trigger für Portaltag-Push (zum Testen)
-  app.post("/api/send-portaltag-push", async (_req, res) => {
-    try {
-      const heute = isPortaltag();
-      if (!heute) {
-        res.json({ success: true, message: "Heute ist kein Portaltag. Push wird trotzdem zum Testen gesendet.", isPortaltag: false });
-      }
-      await sendPortaltagPush();
-      res.json({ success: true, message: "Portaltag-Push gesendet", isPortaltag: heute });
-    } catch (err: any) {
-      res.status(500).json({ success: false, error: err.message });
-    }
-  });
-
-  // Status-Endpoint: Nächster Portaltag
-  app.get("/api/portaltage-status", (_req, res) => {
-    const heute = isPortaltag();
-    res.json({ success: true, isPortaltagHeute: heute });
-  });
-
   server.listen(port, () => {
     console.log(`[api] server listening on port ${port}`);
     // Nur ein Produktionsprozess übernimmt den bestehenden Push-Zeitplan.
-    if (process.env.ENABLE_DAILY_PUSH_CRON !== "false") {
+    if (!previewOnly && process.env.ENABLE_DAILY_PUSH_CRON !== "false") {
       startDailyPushCron();
     } else {
       console.log("[daily-push] Cron in diesem Prozess deaktiviert (keine doppelten Sendungen).");
@@ -691,4 +398,4 @@ async function startServer() {
   });
 }
 
-startServer().catch(console.error);
+if (!process.env.VITEST && process.env.SECURITY_REST_TEST !== "1") startServer().catch(() => console.error("[api] Serverstart fehlgeschlagen"));

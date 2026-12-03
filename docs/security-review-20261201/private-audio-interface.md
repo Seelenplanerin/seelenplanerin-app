@@ -1,0 +1,13 @@
+# Private-Audio – Integrationsvertrag (lokal abgeschlossen)
+
+Stand 2026-12-01, Ausgangscheckpoint `895639bc`. Keine Veröffentlichung/externen Maßnahmen.
+
+`server/private-audio.ts` exportiert `registerPrivateAudioRoutes(app: Express)` und `protectedAudioUrlFor(id: number | "mantra"): string`. Die URL ist ausschließlich `/api/private-audio/<id>`, ohne Ursprung oder Freigabe. REST-Agent hat die Registrierung im Core-Index vor Fallbacks eingebunden; tRPC-Agent verwendet den Helper in einer expliziten Metadatenabbildung für private `audioUrl` (auch `listAll`) und gibt bei `premiumMedia` `{ mantraAudioUrl: protectedAudioUrlFor("mantra") }` aus. Öffentliche Zeilen bleiben unverändert. Ich habe weder Core-Index, Router noch Storage verändert.
+
+`GET /api/private-audio/:id/ticket` benötigt gültige aktive Community-Session oder verifizierten Admin. Antwort: `{ url: "/api/private-audio/:id?ticket=<opaque>", expiresAt: <epoch-ms> }`, 60 Sekunden. Jede nachfolgende GET/HEAD-/Range-Anfrage prüft die gebundene Originalsession erneut (Community: Ablauf, Logout, Sperre, Passwortfingerprint; Admin nach vorhandenem Adminvertrag). Direkte GET/HEAD sind alternativ mit denselben Authheadern möglich. Keine Ursprungsweiterleitung/frei wählbare URL. Nur numerische aktive private Datensatz-IDs und `mantra`. Tickets sind begrenzt und prozesslokal; niemals Querytickets loggen. Späte Range-Nachforderungen nach Ticketablauf benötigen ein frisches Ticket, keine Dauerfreigabe.
+
+Der interne server-only Ursprungshelper `communityPremiumMedia()` bleibt für die Backendauflösung erhalten; er darf nicht wieder direkt als API-Antwort verwendet werden. `lib/community-session.ts` und `lib/community-auth-fetch.ts` habe ich nicht verändert. Der eigene Clienthelfer `lib/community-audio.ts` nutzt nur deren vorhandene API; `lib/use-community-audio.ts` ist ausschließlich in den beiden Community-Screens eingebunden.
+
+**Read-only-Hinweis:** `sdk.authenticateRequest()` führt Upserts/lastSignedIn-Änderungen aus. Der Audiocode verwendet daher `server/private-audio-auth.ts` mit rein lesender Prüfung und importiert den ausführenden Core-Server nicht.
+
+**Teststand:** 59/59 eigene isolierte Tests, `tsc --noEmit` und Skriptsyntax bestanden; Admin-UI bytegleich. Hauptbefund/Blocker/Migrationsnachlauf: `private-audio.md`. Alte öffentliche CDN-Adressen und historische Bundles/Native-Source-Maps mit Mantra-Referenz sind weiterhin ein ehrlicher externer Nachlaufblocker. Privater lokaler Adapter und exklusives Offline-Kopierskript sind nur vorbereitet, nicht ausgeführt oder konfiguriert. Öffentliche Originalaudios Mut/Selbstliebe werden nicht migriert.

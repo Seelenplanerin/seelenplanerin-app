@@ -3,15 +3,16 @@ import { drizzle } from "drizzle-orm/mysql2";
 import mysql from "mysql2/promise";
 import { InsertUser, users, meditations, InsertMeditation, communityUsers, InsertCommunityUser, pushTokens, pushMessages, InsertPushToken, InsertPushMessage, communityQuestions, InsertCommunityQuestion, webPushSubscriptions } from "../drizzle/schema";
 import { ENV } from "./_core/env";
+import { hashCommunityPassword, isCommunityPasswordHash } from "./community-password";
+import { canReplayDatabaseRead, databaseErrorSummary, isRetryableDatabaseConnectionError, logSafeDatabaseFailure, requireMysqlDatabaseUrl } from "./database-errors";
 
 let _db: any = null;
 let _pool: mysql.Pool | null = null;
 
 function getPool(): mysql.Pool {
   if (_pool) return _pool;
-  const dbUrl = process.env.DATABASE_URL;
-  if (!dbUrl) throw new Error("DATABASE_URL nicht gesetzt");
-  _pool = mysql.createPool({
+  const dbUrl = requireMysqlDatabaseUrl(process.env.DATABASE_URL);
+  const pool = mysql.createPool({
     uri: dbUrl,
     waitForConnections: true,
     connectionLimit: 3,
@@ -21,14 +22,11 @@ function getPool(): mysql.Pool {
     enableKeepAlive: true,
     keepAliveInitialDelay: 10000,
   });
-  (_pool as any).on("error", (err: any) => {
-    const errMsg = String(err?.message || err);
-    console.error("[Database] Pool error:", errMsg);
-    if (errMsg.includes("ECONNRESET") || errMsg.includes("PROTOCOL_CONNECTION_LOST") || errMsg.includes("ETIMEDOUT")) {
-      console.log("[Database] Resetting pool due to connection error...");
-      _pool = null;
-      _db = null;
-    }
+  _pool = pool;
+  (pool as unknown as import("node:events").EventEmitter).on("error", (err: unknown) => {
+    logSafeDatabaseFailure("Poolfehler", err);
+    // An old pool's late event must not discard its replacement.
+    if (_pool === pool && isRetryableDatabaseConnectionError(err)) resetDb();
   });
   return _pool;
 }
@@ -45,16 +43,19 @@ export async function getDb() {
   try {
     return getDbSync();
   } catch (e) {
+    logSafeDatabaseFailure("Konfiguration nicht verfügbar", e);
     return null;
   }
 }
 
 export function resetDb() {
-  if (_pool) {
-    try { _pool.end(); } catch (e) { /* ignore */ }
-  }
+  const previousPool = _pool;
   _db = null;
   _pool = null;
+  if (previousPool) {
+    try { void Promise.resolve(previousPool.end()).catch(() => { /* Connection already closed. */ }); }
+    catch { /* An already failed driver may throw synchronously. */ }
+  }
   console.log("[Database] Connection reset");
 }
 
@@ -63,17 +64,17 @@ async function withRetry<T>(fn: () => Promise<T>, retries = 2): Promise<T> {
   for (let attempt = 1; attempt <= retries; attempt++) {
     try {
       return await fn();
-    } catch (err: any) {
-      const msg = err.message || "";
-      const isConnectionError = msg.includes("ECONNRESET") || msg.includes("PROTOCOL_CONNECTION_LOST") ||
-        msg.includes("ETIMEDOUT") || msg.includes("Connection lost") || msg.includes("ECONNREFUSED") ||
-        msg.includes("Failed query") || msg.includes("Can't add new command") || msg.includes("DATABASE_URL");
-      if (isConnectionError && attempt < retries) {
-        console.log(`[Database] Connection error on attempt ${attempt}, resetting and retrying...`);
-        resetDb();
+    } catch (err: unknown) {
+      const summary = databaseErrorSummary(err);
+      if (summary.retryableConnection) resetDb();
+      // Never replay INSERT/UPDATE/DELETE when the server may already have applied them.
+      if (summary.retryableConnection && canReplayDatabaseRead(err) && attempt < retries) {
+        console.error("[Database] Verbindungsabbruch; kontrollierter neuer Versuch", { attempt, ...summary });
         await new Promise(r => setTimeout(r, 1000));
         continue;
       }
+      // In particular, "Failed query" alone is NOT evidence of a connection failure.
+      logSafeDatabaseFailure("Abfrage fehlgeschlagen", err);
       throw err;
     }
   }
@@ -158,15 +159,25 @@ export async function deleteMeditation(id: number) {
 
 // ── Community Users ──
 
+const communityUserProfileColumns = {
+  id: communityUsers.id, email: communityUsers.email, name: communityUsers.name,
+  mustChangePassword: communityUsers.mustChangePassword, isActive: communityUsers.isActive,
+  emailConsent: communityUsers.emailConsent, emailConsentDate: communityUsers.emailConsentDate,
+  createdAt: communityUsers.createdAt,
+};
+async function accountOperation<T>(operation: () => Promise<T>): Promise<T> {
+  try { return await withRetry(operation); }
+  catch { throw new Error("Kontodaten können derzeit nicht sicher verarbeitet werden."); }
+}
 export async function getAllCommunityUsers() {
-  return withRetry(async () => {
+  return accountOperation(async () => {
     const db = getDbSync();
-    return db.select().from(communityUsers).orderBy(desc(communityUsers.createdAt));
+    return db.select(communityUserProfileColumns).from(communityUsers).orderBy(desc(communityUsers.createdAt));
   });
 }
 
 export async function getCommunityUserByEmail(email: string) {
-  return withRetry(async () => {
+  return accountOperation(async () => {
     const db = getDbSync();
     const result = await db.select().from(communityUsers).where(eq(communityUsers.email, email.toLowerCase())).limit(1);
     return result.length > 0 ? result[0] : undefined;
@@ -174,11 +185,12 @@ export async function getCommunityUserByEmail(email: string) {
 }
 
 export async function createCommunityUser(data: { email: string; password: string; name: string; mustChangePassword?: number }) {
-  return withRetry(async () => {
+  const password = isCommunityPasswordHash(data.password) ? data.password : await hashCommunityPassword(data.password);
+  return accountOperation(async () => {
     const db = getDbSync();
     const result = await db.insert(communityUsers).values({
-      email: data.email.toLowerCase(),
-      password: data.password,
+      email: data.email.trim().toLowerCase(),
+      password,
       name: data.name,
       mustChangePassword: data.mustChangePassword || 0,
     });
@@ -187,14 +199,21 @@ export async function createCommunityUser(data: { email: string; password: strin
 }
 
 export async function updateCommunityUser(email: string, data: Partial<{ password: string; name: string; mustChangePassword: number; isActive: number }>) {
-  return withRetry(async () => {
+  // Explicit write allowlist also protects callers that bypass the router's Zod input.
+  const update: typeof data = {};
+  if (data.password !== undefined) update.password = isCommunityPasswordHash(data.password) ? data.password : await hashCommunityPassword(data.password);
+  if (data.name !== undefined) update.name = data.name;
+  if (data.mustChangePassword !== undefined) update.mustChangePassword = data.mustChangePassword;
+  if (data.isActive !== undefined) update.isActive = data.isActive;
+  if (!Object.keys(update).length) return;
+  return accountOperation(async () => {
     const db = getDbSync();
-    await db.update(communityUsers).set(data).where(eq(communityUsers.email, email.toLowerCase()));
+    await db.update(communityUsers).set(update).where(eq(communityUsers.email, email.toLowerCase()));
   });
 }
 
 export async function deleteCommunityUser(email: string) {
-  return withRetry(async () => {
+  return accountOperation(async () => {
     const db = getDbSync();
     await db.delete(communityUsers).where(eq(communityUsers.email, email.toLowerCase()));
   });
@@ -205,7 +224,7 @@ export async function updateCommunityUserEmailConsent(email: string, consent: bo
 }
 
 export async function setCommunityEmailConsent(email: string, consent: number) {
-  return withRetry(async () => {
+  return accountOperation(async () => {
     const db = getDbSync();
     await db.update(communityUsers).set({
       emailConsent: consent,
@@ -215,9 +234,9 @@ export async function setCommunityEmailConsent(email: string, consent: number) {
 }
 
 export async function getCommunityUsersWithEmailConsent() {
-  return withRetry(async () => {
+  return accountOperation(async () => {
     const db = getDbSync();
-    return db.select().from(communityUsers).where(eq(communityUsers.emailConsent, 1));
+    return db.select({ email: communityUsers.email, name: communityUsers.name }).from(communityUsers).where(eq(communityUsers.emailConsent, 1));
   });
 }
 
@@ -350,6 +369,15 @@ export async function getAllCommunityQuestions() {
   });
 }
 
+export async function getCommunityQuestionsByEmail(email: string) {
+  if (!email.trim()) throw new Error("Verifizierte Identität erforderlich.");
+  return withRetry(async () => {
+    const db = getDbSync();
+    return db.select().from(communityQuestions)
+      .where(eq(communityQuestions.vonEmail, email.trim().toLowerCase()))
+      .orderBy(desc(communityQuestions.datum));
+  });
+}
 export async function createCommunityQuestion(data: { frage: string; von: string; vonEmail?: string }) {
   return withRetry(async () => {
     const db = getDbSync();

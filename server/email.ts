@@ -116,8 +116,8 @@ export async function sendWelcomeEmail(params: {
 
     return { success: true };
   } catch (err: any) {
-    console.error("[Email] Fehler beim Senden:", err);
-    return { success: false, error: err.message || "Unbekannter Fehler" };
+    console.error("[Email] Fehler beim Senden:", "MAIL_DELIVERY_FAILED");
+    return { success: false, error: "E-Mail-Versand fehlgeschlagen" };
   }
 }
 
@@ -159,8 +159,8 @@ export async function sendPasswordResetEmail(params: {
 
     return { success: true };
   } catch (err: any) {
-    console.error("[Email] Fehler beim Senden:", err);
-    return { success: false, error: err.message || "Unbekannter Fehler" };
+    console.error("[Email] Fehler beim Senden:", "MAIL_DELIVERY_FAILED");
+    return { success: false, error: "E-Mail-Versand fehlgeschlagen" };
   }
 }
 
@@ -217,8 +217,8 @@ export async function sendBroadcastEmail(params: {
 
     return { success: failed === 0, sent, failed, errors };
   } catch (err: any) {
-    console.error("[Email] Broadcast-Fehler:", err);
-    return { success: false, sent: 0, failed: params.recipients.length, errors: [err.message] };
+    console.error("[Email] Broadcast-Fehler:", "MAIL_DELIVERY_FAILED");
+    return { success: false, sent: 0, failed: params.recipients.length, errors: ["E-Mail-Versand fehlgeschlagen"] };
   }
 }
 
@@ -266,8 +266,8 @@ export async function sendSeelenjournalMessageNotification(params: {
 
     return { success: true };
   } catch (err: any) {
-    console.error("[Email] Seelenjournal-Nachricht Fehler:", err);
-    return { success: false, error: err.message || "Unbekannter Fehler" };
+    console.error("[Email] Seelenjournal-Nachricht Fehler:", "MAIL_DELIVERY_FAILED");
+    return { success: false, error: "E-Mail-Versand fehlgeschlagen" };
   }
 }
 
@@ -318,8 +318,8 @@ export async function sendSeelenjournalEntryNotification(params: {
 
     return { success: true };
   } catch (err: any) {
-    console.error("[Email] Seelenjournal-Eintrag Fehler:", err);
-    return { success: false, error: err.message || "Unbekannter Fehler" };
+    console.error("[Email] Seelenjournal-Eintrag Fehler:", "MAIL_DELIVERY_FAILED");
+    return { success: false, error: "E-Mail-Versand fehlgeschlagen" };
   }
 }
 
@@ -355,8 +355,8 @@ export async function sendAcademyWaitlistEmail(params: {
 
     return { success: true };
   } catch (err: any) {
-    console.error("[Email] Academy-Warteliste Fehler:", err);
-    return { success: false, error: err.message || "Unbekannter Fehler" };
+    console.error("[Email] Academy-Warteliste Fehler:", "MAIL_DELIVERY_FAILED");
+    return { success: false, error: "E-Mail-Versand fehlgeschlagen" };
   }
 }
 
@@ -400,11 +400,11 @@ export async function sendAcademyNotificationToOwner(params: {
       html: emailTemplate(content),
     });
 
-    console.log(`[Email] Academy-Benachrichtigung an ${ownerEmail} gesendet für ${params.subscriberEmail}`);
+    console.log("[Email] Academy-Benachrichtigung gesendet");
     return { success: true };
   } catch (err: any) {
-    console.error("[Email] Academy-Benachrichtigung Fehler:", err);
-    return { success: false, error: err.message || "Unbekannter Fehler" };
+    console.error("[Email] Academy-Benachrichtigung Fehler:", "MAIL_DELIVERY_FAILED");
+    return { success: false, error: "E-Mail-Versand fehlgeschlagen" };
   }
 }
 

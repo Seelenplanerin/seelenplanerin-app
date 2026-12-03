@@ -1,0 +1,81 @@
+{
+  "base": "https://8081-ia4qzma8m5vxkwvxkb6r2-64b733ed.us5.manus.computer",
+  "layouts": [
+    {
+      "width": 375,
+      "homeHigher": true,
+      "startFullHeight": true,
+      "singleHeadings": true,
+      "sentenceCentered": true,
+      "bothMeditationsInPlan": true,
+      "memberLoginLinked": true
+    },
+    {
+      "width": 1280,
+      "homeHigher": true,
+      "startFullHeight": true,
+      "singleHeadings": true,
+      "sentenceCentered": true,
+      "bothMeditationsInPlan": true,
+      "memberLoginLinked": true
+    }
+  ],
+  "audio": [
+    {
+      "title": "Mut zur Veränderung",
+      "duration": 496.349002,
+      "timeAdvanced": 1.331046,
+      "playByTouch": true,
+      "pauseByTouch": true,
+      "publicWithoutLogin": true,
+      "physicalPhone": false
+    },
+    {
+      "title": "Selbstliebe",
+      "duration": 567.17,
+      "timeAdvanced": 1.356932,
+      "playByTouch": true,
+      "pauseByTouch": true,
+      "publicWithoutLogin": true,
+      "physicalPhone": false
+    }
+  ],
+  "redirects": [
+    "/runen",
+    "/runen-screen",
+    "/runen-quiz",
+    "/runen/set/1",
+    "/musik",
+    "/aura",
+    "/heilstein-quiz",
+    "/kerzen-quiz",
+    "/mondtyp-quiz",
+    "/entdecken",
+    "/favoriten",
+    "/raunaechte",
+    "/raunaechte-tag",
+    "/shop",
+    "/shop/index",
+    "/onboarding",
+    "/dev/theme-lab",
+    "/diese-seite-gibt-es-nicht",
+    "/nicht/bekannt/123"
+  ],
+  "errors": [],
+  "clientRedirects": [
+    "/runen",
+    "/unbekannte-client-seite"
+  ],
+  "dailyMeditations": [
+    {
+      "day": 1,
+      "title": "Mut zur Veränderung",
+      "reloadStable": true
+    },
+    {
+      "day": 2,
+      "title": "Selbstliebe",
+      "reloadStable": true
+    }
+  ]
+}

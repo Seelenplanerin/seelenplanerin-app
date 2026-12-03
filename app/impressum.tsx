@@ -2,34 +2,28 @@ import { ScrollView, Text, View, TouchableOpacity, StyleSheet, Linking } from "r
 import { router } from "expo-router";
 import { ScreenContainer } from "@/components/screen-container";
 import { openSeelenplanerinUrl } from "@/lib/open-owned-url";
-
-const C = {
-  bg: "#FDF8F4", card: "#FFFFFF", rose: "#C4826A", roseLight: "#F9EDE8",
-  gold: "#C9A96E", goldLight: "#FAF3E7", brown: "#5C3317", brownMid: "#8B5E3C",
-  muted: "#A08070", border: "#EDD9D0",
-};
+import { C } from "@/components/seelen-design";
 
 export default function ImpressumScreen() {
   return (
-    <ScreenContainer edges={["top", "bottom", "left", "right"]} containerClassName="bg-background">
-      <View style={{ flex: 1, backgroundColor: C.bg }}>
+    <ScreenContainer edges={["top", "bottom", "left", "right"]} containerClassName="bg-[#F4E6E2]" style={s.page}>
+      <View style={s.frame}>
         {/* Header */}
         <View style={s.header}>
-          <TouchableOpacity onPress={() => router.back()} activeOpacity={0.7}>
+          <TouchableOpacity style={s.backBtn} onPress={() => router.back()} activeOpacity={0.7}>
             <Text style={s.backText}>← Zurück</Text>
           </TouchableOpacity>
           <Text style={s.headerTitle}>Impressum & Datenschutz</Text>
-          <View style={{ width: 60 }} />
         </View>
 
         <ScrollView
-          style={{ flex: 1 }}
-          contentContainerStyle={{ padding: 20, paddingBottom: 40 }}
+          style={s.scroll}
+          contentContainerStyle={s.content}
           showsVerticalScrollIndicator={false}
         >
           {/* Impressum */}
           <View style={s.card}>
-            <Text style={s.sectionTitle}>📋 Impressum</Text>
+            <Text style={s.sectionTitle}>Impressum</Text>
             <Text style={s.label}>Angaben gemäß § 5 TMG</Text>
 
             <Text style={s.subTitle}>Betreiberin</Text>
@@ -53,7 +47,7 @@ export default function ImpressumScreen() {
 
           {/* Datenschutz */}
           <View style={s.card}>
-            <Text style={s.sectionTitle}>🔒 Datenschutz</Text>
+            <Text style={s.sectionTitle}>Datenschutz</Text>
             <Text style={s.text}>
               Der Schutz deiner persönlichen Daten ist mir sehr wichtig. Diese App verarbeitet deine Daten ausschließlich im Rahmen der geltenden Datenschutz-Grundverordnung (DSGVO).
             </Text>
@@ -78,7 +72,7 @@ export default function ImpressumScreen() {
 
           {/* Haftungsausschluss */}
           <View style={s.card}>
-            <Text style={s.sectionTitle}>⚖️ Haftungsausschluss</Text>
+            <Text style={s.sectionTitle}>Haftungsausschluss</Text>
             <Text style={s.text}>
               Die Inhalte dieser App dienen der spirituellen Begleitung und Inspiration. Sie ersetzen keine medizinische, psychologische oder therapeutische Beratung. Bei gesundheitlichen Beschwerden wende dich bitte an eine Fachperson.
             </Text>
@@ -86,11 +80,11 @@ export default function ImpressumScreen() {
 
           {/* Urheberrecht */}
           <View style={s.card}>
-            <Text style={s.sectionTitle}>©️ Urheberrecht</Text>
+            <Text style={s.sectionTitle}>Urheberrecht</Text>
             <Text style={s.text}>
               Alle Inhalte dieser App (Texte, Bilder, Rituale, Meditationen) sind urheberrechtlich geschützt und dürfen ohne ausdrückliche Genehmigung nicht vervielfältigt oder weitergegeben werden.
             </Text>
-            <Text style={[s.text, { marginTop: 12, fontStyle: "italic", color: C.muted }]}>
+            <Text style={[s.text, s.copyright]}>
               © {new Date().getFullYear()} Die Seelenplanerin. Alle Rechte vorbehalten.
             </Text>
           </View>
@@ -101,30 +95,25 @@ export default function ImpressumScreen() {
 }
 
 const s = StyleSheet.create({
+  page: { flex: 1, backgroundColor: C.hell },
+  frame: { flex: 1, width: "100%", maxWidth: 860, alignSelf: "center", backgroundColor: C.hell },
+  scroll: { flex: 1 },
+  content: { padding: 20, paddingBottom: 40 },
   header: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: C.border,
-    backgroundColor: C.bg,
+    paddingHorizontal: 22, paddingTop: 20, paddingBottom: 22,
+    borderBottomWidth: 1, borderBottomColor: C.puder, backgroundColor: C.hell, gap: 18,
   },
-  backText: { fontSize: 15, color: C.rose, fontWeight: "600" },
-  headerTitle: { fontSize: 17, fontWeight: "700", color: C.brown, flex: 1, textAlign: "center" },
+  backBtn: { alignSelf: "flex-start", paddingHorizontal: 15, paddingVertical: 9, minHeight: 40, borderRadius: 99, backgroundColor: C.rosa, justifyContent: "center" },
+  backText: { fontFamily: "Jost", fontSize: 14, lineHeight: 21, color: C.bordeaux },
+  headerTitle: { fontFamily: "CormorantGaramond", fontSize: 36, lineHeight: 41, color: C.bordeaux },
   card: {
-    backgroundColor: C.card, borderRadius: 16, padding: 20, marginBottom: 14,
-    borderWidth: 1, borderColor: C.border,
+    backgroundColor: C.rosa, borderRadius: 20, padding: 20, marginBottom: 16,
+    borderWidth: 1, borderColor: C.puder,
   },
-  sectionTitle: {
-    fontSize: 18, fontWeight: "700", color: C.brown, marginBottom: 12,
-  },
-  label: {
-    fontSize: 13, color: C.muted, marginBottom: 12, fontStyle: "italic",
-  },
-  subTitle: {
-    fontSize: 14, fontWeight: "700", color: C.brownMid, marginTop: 14, marginBottom: 4,
-  },
-  text: {
-    fontSize: 14, color: C.brownMid, lineHeight: 22,
-  },
-  link: {
-    color: C.rose, fontWeight: "600", textDecorationLine: "underline",
-  },
+  sectionTitle: { fontFamily: "CormorantGaramond", fontSize: 29, lineHeight: 35, color: C.bordeaux, marginBottom: 12 },
+  label: { fontFamily: "Jost-Light", fontSize: 14, lineHeight: 22, color: C.wein, marginBottom: 8 },
+  subTitle: { fontFamily: "Jost", fontSize: 16, lineHeight: 24, color: C.bordeaux, marginTop: 20, marginBottom: 6 },
+  text: { fontFamily: "Jost-Light", fontSize: 16, color: C.wein, lineHeight: 25 },
+  link: { fontFamily: "Jost", color: C.bordeaux, textDecorationLine: "underline", paddingVertical: 6 },
+  copyright: { marginTop: 16, fontSize: 14, lineHeight: 22 },
 });

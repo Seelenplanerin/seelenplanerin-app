@@ -7,25 +7,12 @@ import { router } from "expo-router";
 import { ScreenContainer } from "@/components/screen-container";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getApiBaseUrl } from "@/constants/oauth";
+import { C } from "@/components/seelen-design";
 
 function showAlert(title: string, msg: string) {
   if (Platform.OS === "web") { window.alert(`${title}\n${msg}`); }
   else { Alert.alert(title, msg); }
 }
-
-const C = {
-  bg: "#FAF6F0",
-  card: "#FFFFFF",
-  rose: "#C4897B",
-  roseLight: "#F9EDE8",
-  sage: "#8FAF8E",
-  sageLight: "#E8F0E8",
-  brown: "#5C3317",
-  brownMid: "#8B5E3C",
-  muted: "#A08070",
-  border: "#EDD9D0",
-  gold: "#C9A96E",
-};
 
 export default function SeelenjournalLoginScreen() {
   const [email, setEmail] = useState("");
@@ -61,14 +48,14 @@ export default function SeelenjournalLoginScreen() {
   }
 
   return (
-    <ScreenContainer edges={["top", "bottom", "left", "right"]} containerClassName="bg-background">
+    <ScreenContainer edges={["top", "bottom", "left", "right"]} containerClassName="bg-[#F4E6E2]" style={s.page}>
       <KeyboardAvoidingView
-        style={{ flex: 1 }}
+        style={s.page}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
         <ScrollView
-          contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }}
-          style={{ backgroundColor: C.bg }}
+          contentContainerStyle={s.scrollContent}
+          style={s.scroll}
           keyboardShouldPersistTaps="handled"
         >
           {/* Zurück-Button */}
@@ -79,7 +66,6 @@ export default function SeelenjournalLoginScreen() {
           <View style={s.container}>
             {/* Header */}
             <View style={s.headerSection}>
-              <Text style={s.headerEmoji}>✨</Text>
               <Text style={s.headerTitle}>Dein Seelenjournal</Text>
               <Text style={s.headerSub}>
                 Dein persönlicher, geschützter Seelenraum.{"\n"}
@@ -93,7 +79,7 @@ export default function SeelenjournalLoginScreen() {
               <TextInput
                 style={s.input}
                 placeholder="deine@email.de"
-                placeholderTextColor={C.muted}
+                placeholderTextColor={C.bordeaux}
                 value={email}
                 onChangeText={setEmail}
                 keyboardType="email-address"
@@ -106,7 +92,7 @@ export default function SeelenjournalLoginScreen() {
               <TextInput
                 style={s.input}
                 placeholder="Dein Passwort"
-                placeholderTextColor={C.muted}
+                placeholderTextColor={C.bordeaux}
                 value={password}
                 onChangeText={setPassword}
                 secureTextEntry
@@ -121,9 +107,9 @@ export default function SeelenjournalLoginScreen() {
                 activeOpacity={0.85}
               >
                 {loading ? (
-                  <ActivityIndicator color="#FFF" />
+                  <ActivityIndicator color={C.hell} />
                 ) : (
-                  <Text style={s.loginBtnText}>Anmelden 🌸</Text>
+                  <Text style={s.loginBtnText}>Anmelden</Text>
                 )}
               </TouchableOpacity>
             </View>
@@ -142,7 +128,7 @@ export default function SeelenjournalLoginScreen() {
               onPress={() => router.push("/seelenjournal-admin" as any)}
               activeOpacity={0.7}
             >
-              <Text style={s.adminLinkText}>🔐 Admin-Zugang</Text>
+              <Text style={s.adminLinkText}>Admin-Zugang</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>
@@ -152,41 +138,22 @@ export default function SeelenjournalLoginScreen() {
 }
 
 const s = StyleSheet.create({
-  backBtn: { position: "absolute", top: 16, left: 16, zIndex: 10, padding: 8 },
-  backBtnText: { fontSize: 16, color: C.rose, fontWeight: "600" },
-  container: { paddingHorizontal: 24, paddingBottom: 40 },
-  headerSection: { alignItems: "center", marginBottom: 32 },
-  headerEmoji: { fontSize: 48, marginBottom: 12 },
-  headerTitle: {
-    fontSize: 28, fontWeight: "700", color: C.brown,
-    textAlign: "center", marginBottom: 8,
-  },
-  headerSub: {
-    fontSize: 14, color: C.muted, textAlign: "center", lineHeight: 22,
-  },
-  formCard: {
-    backgroundColor: C.card, borderRadius: 20, padding: 24,
-    borderWidth: 1, borderColor: C.border, marginBottom: 20,
-  },
-  label: { fontSize: 13, fontWeight: "600", color: C.brownMid, marginBottom: 6 },
-  input: {
-    backgroundColor: C.bg, borderRadius: 12, padding: 14, fontSize: 15,
-    color: C.brown, borderWidth: 1, borderColor: C.border, marginBottom: 16,
-  },
-  loginBtn: {
-    backgroundColor: C.rose, borderRadius: 14, padding: 16,
-    alignItems: "center", marginTop: 4,
-  },
-  loginBtnText: { color: "#FFF", fontSize: 16, fontWeight: "700" },
-  hintCard: {
-    backgroundColor: C.roseLight, borderRadius: 14, padding: 16,
-    borderWidth: 1, borderColor: C.border,
-  },
-  hintText: { fontSize: 13, color: C.brownMid, textAlign: "center", lineHeight: 20 },
-  adminLink: {
-    marginTop: 24, alignItems: "center", padding: 14,
-    borderRadius: 14, borderWidth: 1, borderColor: C.gold,
-    backgroundColor: "rgba(201,169,110,0.08)",
-  },
-  adminLinkText: { fontSize: 14, fontWeight: "600", color: C.gold },
+  page: { flex: 1, backgroundColor: C.hell },
+  scroll: { flex: 1, backgroundColor: C.hell },
+  scrollContent: { flexGrow: 1, width: "100%", maxWidth: 860, alignSelf: "center", paddingTop: 20, paddingBottom: 40 },
+  backBtn: { alignSelf: "flex-start", marginHorizontal: 22, paddingHorizontal: 15, paddingVertical: 9, minHeight: 40, borderRadius: 99, backgroundColor: C.rosa, justifyContent: "center" },
+  backBtnText: { fontFamily: "Jost", fontSize: 14, lineHeight: 21, color: C.bordeaux },
+  container: { width: "100%", maxWidth: 600, alignSelf: "center", paddingHorizontal: 22, paddingTop: 32, paddingBottom: 12, flexGrow: 1, justifyContent: "center" },
+  headerSection: { alignItems: "center", marginBottom: 28 },
+  headerTitle: { fontFamily: "CormorantGaramond", fontSize: 39, lineHeight: 44, color: C.bordeaux, textAlign: "center", marginBottom: 12 },
+  headerSub: { fontFamily: "Jost-Light", fontSize: 16, color: C.wein, textAlign: "center", lineHeight: 25 },
+  formCard: { backgroundColor: C.rosa, borderRadius: 22, padding: 20, borderWidth: 1, borderColor: C.puder, marginBottom: 18 },
+  label: { fontFamily: "Jost", fontSize: 15, lineHeight: 22, color: C.wein, marginBottom: 8 },
+  input: { fontFamily: "Jost-Light", backgroundColor: C.hell, borderRadius: 14, padding: 15, fontSize: 16, lineHeight: 24, minHeight: 54, color: C.wein, borderWidth: 1, borderColor: C.puder, marginBottom: 20 },
+  loginBtn: { backgroundColor: C.bordeaux, borderRadius: 99, paddingVertical: 16, paddingHorizontal: 20, minHeight: 54, alignItems: "center", justifyContent: "center", marginTop: 4 },
+  loginBtnText: { fontFamily: "Jost", color: C.hell, fontSize: 16, lineHeight: 23, textAlign: "center" },
+  hintCard: { backgroundColor: C.rosa, borderRadius: 18, padding: 18, borderWidth: 1, borderColor: C.puder },
+  hintText: { fontFamily: "Jost-Light", fontSize: 14, color: C.wein, textAlign: "center", lineHeight: 23 },
+  adminLink: { marginTop: 22, alignSelf: "center", alignItems: "center", paddingVertical: 12, paddingHorizontal: 24, minHeight: 48, borderRadius: 99, borderWidth: 1, borderColor: C.gold, backgroundColor: C.bordeaux, maxWidth: "100%", justifyContent: "center" },
+  adminLinkText: { fontFamily: "Jost", fontSize: 14, lineHeight: 22, color: C.gold, textAlign: "center" },
 });

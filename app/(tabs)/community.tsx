@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import {
   View, Text, ScrollView, TouchableOpacity, StyleSheet, Linking,
   TextInput, KeyboardAvoidingView, Platform, Alert, FlatList,
@@ -10,8 +10,12 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useFocusEffect } from "@react-navigation/native";
 import { getApiBaseUrl } from "@/constants/oauth";
 import { OFFICIAL_OFFERS } from "@/data/angebote";
-import { registerPushTokenWithServer } from "@/lib/notifications";
 import { openSeelenplanerinUrl } from "@/lib/open-owned-url";
+import { authenticatedFetch } from "@/lib/community-auth-fetch";
+import { useCommunityAudio } from "@/lib/use-community-audio";
+import { communityAudioReference } from "@/lib/community-audio";
+import { visibleCommunityPosts } from "@/lib/community-sample-posts";
+import { communityRequest, getCommunityMe, loginCommunity, logoutCommunity, setCommunityToken, subscribeCommunitySession, type CommunitySessionUser } from "@/lib/community-session";
 
 // ── Song-Interface (gleich wie in musik.tsx) ──
 interface Song {
@@ -28,60 +32,10 @@ interface Song {
   verfuegbar: boolean;
 }
 
-// ── Simple Audio Manager for Community ──
-function useCommunityAudio() {
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [currentUrl, setCurrentUrl] = useState<string | null>(null);
-
-  const cleanup = useCallback(() => {
-    if (intervalRef.current) { clearInterval(intervalRef.current); intervalRef.current = null; }
-    if (audioRef.current) { audioRef.current.pause(); audioRef.current.src = ""; audioRef.current = null; }
-    setIsPlaying(false); setCurrentTime(0); setDuration(0); setLoading(false);
-  }, []);
-
-  const play = useCallback((url: string) => {
-    if (currentUrl === url && audioRef.current) {
-      if (isPlaying) { audioRef.current.pause(); setIsPlaying(false); }
-      else { audioRef.current.play().then(() => setIsPlaying(true)).catch(() => {}); }
-      return;
-    }
-    cleanup(); setCurrentUrl(url); setLoading(true);
-    if (Platform.OS === "web") {
-      const audio = new Audio();
-      audioRef.current = audio;
-      // No crossOrigin - causes CORS issues on iOS Safari with CDN audio
-      audio.addEventListener("loadedmetadata", () => { setDuration(audio.duration); setLoading(false); });
-      audio.addEventListener("canplaythrough", () => setLoading(false));
-      audio.addEventListener("error", () => { setLoading(false); setIsPlaying(false); });
-      audio.addEventListener("ended", () => { setIsPlaying(false); setCurrentTime(0); });
-      intervalRef.current = setInterval(() => {
-        if (audio && !audio.paused) { setCurrentTime(audio.currentTime); if (audio.duration) setDuration(audio.duration); }
-      }, 250);
-      audio.src = url;
-      // Play immediately within user gesture context (no setTimeout)
-      audio.play().then(() => { setIsPlaying(true); setLoading(false); }).catch(() => {
-        // Fallback: try after brief delay
-        setTimeout(() => { audio.play().then(() => { setIsPlaying(true); setLoading(false); }).catch(() => setLoading(false)); }, 100);
-      });
-    }
-  }, [currentUrl, isPlaying, cleanup]);
-
-  const stop = useCallback(() => { cleanup(); setCurrentUrl(null); }, [cleanup]);
-
-  useEffect(() => { return () => cleanup(); }, [cleanup]);
-
-  return { play, stop, isPlaying, currentTime, duration, loading, currentUrl, progress: duration > 0 ? currentTime / duration : 0 };
-}
-
 const C = {
-  bg: "#FDF8F4", card: "#FFFFFF", rose: "#C4826A", roseLight: "#F9EDE8",
-  gold: "#C9A96E", goldLight: "#FAF3E7", brown: "#5C3317", brownMid: "#8B5E3C",
-  muted: "#A08070", border: "#EDD9D0", surface: "#F5EEE8",
+  bg: "#F4E6E2", card: "#E6CFCA", rose: "#5B1626", roseLight: "#E6CFCA",
+  gold: "#5B1626", goldLight: "#D9BDB6", brown: "#5B1626", brownMid: "#3E0E1A",
+  muted: "#3E0E1A", border: "#D9BDB6", surface: "#F4E6E2",
 };
 
 interface CommunityPost {
@@ -104,29 +58,6 @@ interface QAFrage {
   antwortDatum?: string | null;
 }
 
-const DEFAULT_POSTS: CommunityPost[] = [
-  {
-    id: "default-1", emoji: "🌙", titel: "Willkommen in unserem Seelenraum",
-    text: "Ich bin so froh, dass du hier bist. Dieser Raum gehört uns – ein sicherer Ort für alle Frauen, die ihren spirituellen Weg gehen. Hier teilen wir Erfahrungen, unterstützen uns gegenseitig und wachsen gemeinsam.",
-    datum: new Date().toISOString(), von: "Die Seelenplanerin", istLara: true,
-  },
-  {
-    id: "default-2", emoji: "✨", titel: "Nächster Community-Call",
-    text: "Unser monatlicher Community-Call findet bald statt! Ich freue mich so sehr auf euch. Wir sprechen über die aktuelle Mondenergie, eure Fragen und ich führe euch durch eine kurze Meditation. Alle Inner-Circle-Mitglieder sind dabei.",
-    datum: new Date(Date.now() - 86400000).toISOString(), von: "Die Seelenplanerin", istLara: true,
-  },
-  {
-    id: "default-3", emoji: "🌸", titel: "Meine Erfahrung mit dem Neumond-Ritual",
-    text: "Ich habe gestern das Neumond-Ritual gemacht und es war so kraftvoll. Ich habe drei Intentionen gesetzt und konnte wirklich spüren wie die Energie sich verändert hat. Danke für diese wunderschöne Anleitung!",
-    datum: new Date(Date.now() - 172800000).toISOString(), von: "Sarah M.", istLara: false,
-  },
-  {
-    id: "default-4", emoji: "💎", titel: "Frage zu Heilsteinen",
-    text: "Welchen Heilstein empfehlt ihr für mehr Schutz im Alltag? Ich trage gerade Rosenquarz aber spüre dass ich etwas Stärkeres brauche.",
-    datum: new Date(Date.now() - 259200000).toISOString(), von: "Julia K.", istLara: false,
-  },
-];
-
 const ANGEBOTE = [
   { emoji: "☕", titel: "Soul Talk", preis: "Kostenlos", beschreibung: "30 Min. kostenloses Kennenlerngespräch", url: "https://dieseelenplanerin.de/kontakt" },
   { emoji: "🔮", titel: OFFICIAL_OFFERS.auraReading.name, preis: OFFICIAL_OFFERS.auraReading.priceLabel, beschreibung: "Tiefes Aura-Reading mit persönlicher Botschaft", url: OFFICIAL_OFFERS.auraReading.url },
@@ -134,53 +65,19 @@ const ANGEBOTE = [
 ];
 
 const POSTS_KEY = "community_posts";
-const USERS_KEY = "community_users";
-const CURRENT_USER_KEY = "community_current_user";
 const QA_KEY = "community_qa_fragen";
 
 const POST_EMOJIS = ["🌸", "🌙", "✨", "💎", "🔮", "🌿", "🦋", "💫", "🕯️", "🌈"];
 
-interface CommunityUser {
-  email: string;
-  password: string;
-  name: string;
-  mustChangePassword?: boolean;
-}
-
-async function getUsers(): Promise<CommunityUser[]> {
-  // Lade Nutzer vom Server (DB) statt aus AsyncStorage
-  try {
-    const API_URL = getApiBaseUrl();
-    const res = await fetch(`${API_URL}/api/trpc/communityUsers.list`);
-    const json = await res.json();
-    const dbUsers = json?.result?.data?.json || json?.result?.data || [];
-    return dbUsers.map((u: any) => ({
-      email: u.email,
-      password: u.password,
-      name: u.name,
-      mustChangePassword: u.mustChangePassword === 1,
-    }));
-  } catch (e) {
-    // Fallback: AsyncStorage
-    const data = await AsyncStorage.getItem(USERS_KEY);
-    return data ? JSON.parse(data) : [];
-  }
-}
-
-async function saveUsers(users: CommunityUser[]) {
-  // Backward compatibility: auch in AsyncStorage speichern
-  await AsyncStorage.setItem(USERS_KEY, JSON.stringify(users));
-}
+type CommunityUser = CommunitySessionUser;
 
 async function getPosts(): Promise<CommunityPost[]> {
   const data = await AsyncStorage.getItem(POSTS_KEY);
-  if (data) {
+  if (!data) return [];
+  try {
     const parsed = JSON.parse(data);
-    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-  }
-  // Initialisiere mit Default-Posts
-  await AsyncStorage.setItem(POSTS_KEY, JSON.stringify(DEFAULT_POSTS));
-  return DEFAULT_POSTS;
+    return Array.isArray(parsed) ? parsed : [];
+  } catch { return []; }
 }
 
 async function savePosts(posts: CommunityPost[]) {
@@ -190,7 +87,7 @@ async function savePosts(posts: CommunityPost[]) {
 async function getQAFragen(): Promise<QAFrage[]> {
   try {
     const API_URL = getApiBaseUrl();
-    const res = await fetch(`${API_URL}/api/trpc/communityQA.list`);
+    const res = await authenticatedFetch(`${API_URL}/api/trpc/communityQA.list`);
     const json = await res.json();
     const questions = json?.result?.data?.json || json?.result?.data || [];
     return questions.map((q: any) => ({
@@ -211,7 +108,7 @@ async function getQAFragen(): Promise<QAFrage[]> {
 async function saveQAAnswer(id: number, antwort: string): Promise<boolean> {
   try {
     const API_URL = getApiBaseUrl();
-    const res = await fetch(`${API_URL}/api/trpc/communityQA.answer`, {
+    const res = await authenticatedFetch(`${API_URL}/api/trpc/communityQA.answer`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ json: { id, antwort } }),
@@ -226,7 +123,7 @@ async function saveQAAnswer(id: number, antwort: string): Promise<boolean> {
 async function submitQuestion(frage: string, von: string, vonEmail?: string): Promise<boolean> {
   try {
     const API_URL = getApiBaseUrl();
-    const res = await fetch(`${API_URL}/api/trpc/communityQA.ask`, {
+    const res = await authenticatedFetch(`${API_URL}/api/trpc/communityQA.ask`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ json: { frage, von, vonEmail } }),
@@ -241,7 +138,7 @@ async function submitQuestion(frage: string, von: string, vonEmail?: string): Pr
 async function deleteQuestion(id: number): Promise<boolean> {
   try {
     const API_URL = getApiBaseUrl();
-    const res = await fetch(`${API_URL}/api/trpc/communityQA.delete`, {
+    const res = await authenticatedFetch(`${API_URL}/api/trpc/communityQA.delete`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ json: { id } }),
@@ -282,58 +179,20 @@ function MeditationenSektion({ audio }: { audio: ReturnType<typeof useCommunityA
   const [playingSongId, setPlayingSongId] = useState<string | null>(null);
   const [loadingMeditations, setLoadingMeditations] = useState(true);
 
-  // Bei jedem Tab-Focus Meditationen vom SERVER laden (sichtbar auf allen Geräten)
-  useFocusEffect(
-    useCallback(() => {
-      setLoadingMeditations(true);
-      const API_URL = `${getApiBaseUrl()}/api/trpc`;
-      fetch(`${API_URL}/meditations.list`)
-        .then(res => res.json())
-        .then(data => {
-          const result = data?.result?.data?.json || data?.result?.data;
-          if (Array.isArray(result) && result.length > 0) {
-            const mapped: Song[] = result.map((m: ServerMeditation) => ({
-              id: String(m.id),
-              titel: m.title,
-              beschreibung: m.description || "",
-              mp3Url: m.audioUrl,
-              emoji: m.emoji || "🧘\u200d\u2640\ufe0f",
-              kategorie: "meditation" as const,
-              verfuegbar: true,
-            }));
-            setSongs(mapped);
-          } else {
-            // Fallback: auch AsyncStorage prüfen (für Migration)
-            AsyncStorage.getItem("lara_meditationen").then((localData) => {
-              if (localData) {
-                try {
-                  const allMeditationen: Song[] = JSON.parse(localData);
-                  setSongs(allMeditationen.filter(s => s.verfuegbar));
-                } catch (e) { /* ignore */ }
-              }
-            });
-          }
-        })
-        .catch(() => {
-          // Fallback auf AsyncStorage bei Netzwerkfehler
-          AsyncStorage.getItem("lara_meditationen").then((localData) => {
-            if (localData) {
-              try {
-                const allMeditationen: Song[] = JSON.parse(localData);
-                setSongs(allMeditationen.filter(s => s.verfuegbar));
-              } catch (e) { /* ignore */ }
-            }
-          });
-        })
-        .finally(() => setLoadingMeditations(false));
-    }, [])
-  );
+  // Never read cached premium URLs or local grants after a failed request.
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    setLoadingMeditations(true);
+    setSongs([]);
+    communityRequest<ServerMeditation[]>("meditations.list").then(result => {
+      if (active) setSongs(result.map(m => ({ id: String(m.id), titel: m.title, beschreibung: m.description || "", mp3Url: communityAudioReference(m), emoji: m.emoji || "", kategorie: "meditation", verfuegbar: true })));
+    }).catch(() => { if (active) setSongs([]); }).finally(() => { if (active) setLoadingMeditations(false); });
+    return () => { active = false; audio.stop(); };
+  }, [audio.stop]));
 
   const handlePlay = (song: Song) => {
     if (song.mp3Url) {
-      // Proxy the audio through our server to avoid CORS issues on iOS Safari
-      const proxyUrl = `${getApiBaseUrl()}/api/audio-proxy?url=${encodeURIComponent(song.mp3Url)}`;
-      audio.play(proxyUrl);
+      audio.play(song.mp3Url);
       setPlayingSongId(audio.currentUrl === song.mp3Url && audio.isPlaying ? null : song.id);
     } else if (song.spotifyUrl) {
       Linking.openURL(song.spotifyUrl);
@@ -349,6 +208,8 @@ function MeditationenSektion({ audio }: { audio: ReturnType<typeof useCommunityA
     const s = Math.floor(sec % 60);
     return `${m}:${s.toString().padStart(2, "0")}`;
   };
+
+  if (!loadingMeditations && songs.length === 0) return null;
 
   return (
     <View>
@@ -367,7 +228,7 @@ function MeditationenSektion({ audio }: { audio: ReturnType<typeof useCommunityA
                 activeOpacity={0.85}
               >
                 <View style={ms.meditRow}>
-                  <Text style={{ fontSize: 28 }}>{song.emoji}</Text>
+                  <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 28 }}>{song.emoji}</Text>
                   <View style={{ flex: 1 }}>
                     <Text style={ms.meditTitel}>{song.titel}</Text>
                     <Text style={ms.meditBeschreibung}>{song.beschreibung}</Text>
@@ -381,7 +242,7 @@ function MeditationenSektion({ audio }: { audio: ReturnType<typeof useCommunityA
                   </View>
                   <View style={[ms.playBtn, isActive && audio.isPlaying && ms.playBtnActive]}>
                     {audio.loading && isActive ? (
-                      <ActivityIndicator size="small" color="#FFF" />
+                      <ActivityIndicator size="small" color={C.bg} />
                     ) : (
                       <Text style={ms.playBtnText}>{isActive && audio.isPlaying ? "⏸" : "▶"}</Text>
                     )}
@@ -407,17 +268,8 @@ function MeditationenSektion({ audio }: { audio: ReturnType<typeof useCommunityA
       {/* Loading-Indicator */}
       {loadingMeditations && songs.length === 0 && (
         <View style={{ marginHorizontal: 16, marginBottom: 12, alignItems: "center", padding: 20 }}>
-          <ActivityIndicator size="small" color="#C4956A" />
-          <Text style={{ fontSize: 13, color: "#A08070", marginTop: 8 }}>Meditationen werden geladen...</Text>
-        </View>
-      )}
-
-      {/* Hinweis wenn keine Meditationen vorhanden */}
-      {!loadingMeditations && songs.length === 0 && (
-        <View style={{ marginHorizontal: 16, marginBottom: 12, backgroundColor: "#F9EDE8", borderRadius: 12, padding: 14, alignItems: "center" }}>
-          <Text style={{ fontSize: 13, color: "#A08070", textAlign: "center", lineHeight: 18 }}>
-            Meditationen werden nach und nach hinzugefügt. Schau bald wieder vorbei!
-          </Text>
+          <ActivityIndicator size="small" color={C.gold} />
+          <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 13, color: C.muted, marginTop: 8 }}>Meditationen werden geladen...</Text>
         </View>
       )}
 
@@ -435,54 +287,51 @@ function MeditationenSektion({ audio }: { audio: ReturnType<typeof useCommunityA
 }
 
 const ms = StyleSheet.create({
-  sec: { fontSize: 17, fontWeight: "700", color: "#5C3317", marginHorizontal: 16, marginTop: 20, marginBottom: 12 },
+  sec: { fontFamily: "CormorantGaramond", fontWeight: "400", fontSize: 24, color: C.brown, marginHorizontal: 16, marginTop: 20, marginBottom: 12 },
   meditCard: {
-    marginHorizontal: 16, marginBottom: 10, backgroundColor: "#FFFFFF",
-    borderRadius: 16, padding: 16, borderWidth: 1, borderColor: "#EDD9D0",
+    marginHorizontal: 16, marginBottom: 10, backgroundColor: C.card,
+    borderRadius: 16, padding: 16, borderWidth: 1, borderColor: C.border,
   },
-  meditCardActive: { backgroundColor: "#F9EDE8", borderColor: "#C4826A" },
+  meditCardActive: { backgroundColor: C.roseLight, borderColor: C.rose },
   meditRow: { flexDirection: "row", alignItems: "center", gap: 12 },
-  meditTitel: { fontSize: 15, fontWeight: "700", color: "#5C3317" },
-  meditBeschreibung: { fontSize: 12, color: "#A08070", marginTop: 2, lineHeight: 17 },
+  meditTitel: { fontFamily: "CormorantGaramond", fontWeight: "400", fontSize: 22, color: C.brown },
+  meditBeschreibung: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 12, color: C.muted, marginTop: 2, lineHeight: 17 },
   meditBadgeRow: { flexDirection: "row", gap: 6, marginTop: 4 },
-  mp3Badge: { backgroundColor: "#F9EDE8", borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 },
-  mp3BadgeText: { fontSize: 10, color: "#C4826A", fontWeight: "700" },
+  mp3Badge: { backgroundColor: C.roseLight, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 },
+  mp3BadgeText: { fontFamily: "Jost", fontWeight: "400", fontSize: 10, color: C.rose, },
   playBtn: {
-    width: 40, height: 40, borderRadius: 20, backgroundColor: "#C4826A",
+    width: 40, height: 40, borderRadius: 20, backgroundColor: C.rose,
     alignItems: "center", justifyContent: "center",
   },
-  playBtnActive: { backgroundColor: "#5C3317" },
-  playBtnText: { color: "#FFF", fontSize: 16 },
+  playBtnActive: { backgroundColor: C.gold },
+  playBtnText: { color: "#F4E6E2", fontFamily: "Jost-Light", fontWeight: "400", fontSize: 16 },
   progressSection: { marginTop: 10 },
-  progressBar: { height: 3, backgroundColor: "#EDD9D0", borderRadius: 2, overflow: "hidden" },
-  progressFill: { height: "100%", backgroundColor: "#C4826A", borderRadius: 2 },
+  progressBar: { height: 3, backgroundColor: C.border, borderRadius: 2, overflow: "hidden" },
+  progressFill: { height: "100%", backgroundColor: C.rose, borderRadius: 2 },
   timeRow: { flexDirection: "row", justifyContent: "space-between", marginTop: 4 },
-  timeText: { fontSize: 10, color: "#A08070" },
+  timeText: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 10, color: C.muted },
   meditPreviewCard: {
-    width: 160, backgroundColor: "#FFFFFF", borderRadius: 16, padding: 14,
-    borderWidth: 1, borderColor: "#EDD9D0", alignItems: "center",
+    width: 160, backgroundColor: C.card, borderRadius: 16, padding: 14,
+    borderWidth: 1, borderColor: C.border, alignItems: "center",
   },
-  meditPreviewTitel: { fontSize: 13, fontWeight: "700", color: "#5C3317", textAlign: "center", marginBottom: 4 },
-  meditPreviewDauer: { fontSize: 11, color: "#C9A96E", fontWeight: "600", marginBottom: 4 },
-  meditPreviewBeschreibung: { fontSize: 10, color: "#A08070", textAlign: "center", lineHeight: 14, marginBottom: 8 },
-  comingSoonBadge: { backgroundColor: "#F5EEE8", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4 },
-  comingSoonText: { fontSize: 10, color: "#A08070", fontWeight: "600" },
+  meditPreviewTitel: { fontFamily: "CormorantGaramond", fontWeight: "400", fontSize: 21, color: C.brown, textAlign: "center", marginBottom: 4 },
+  meditPreviewDauer: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 11, color: C.gold, marginBottom: 4 },
+  meditPreviewBeschreibung: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 10, color: C.muted, textAlign: "center", lineHeight: 14, marginBottom: 8 },
+  comingSoonBadge: { backgroundColor: C.surface, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4 },
+  comingSoonText: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 10, color: C.muted, },
   nowPlayingBar: {
-    marginHorizontal: 16, marginTop: 8, marginBottom: 4, backgroundColor: "#F9EDE8",
+    marginHorizontal: 16, marginTop: 8, marginBottom: 4, backgroundColor: C.roseLight,
     borderRadius: 12, padding: 12, flexDirection: "row", justifyContent: "space-between", alignItems: "center",
-    borderWidth: 1, borderColor: "#C4826A",
+    borderWidth: 1, borderColor: C.rose,
   },
-  nowPlayingText: { fontSize: 13, color: "#5C3317", fontWeight: "600" },
-  stopText: { fontSize: 13, color: "#C4826A", fontWeight: "700" },
+  nowPlayingText: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 13, color: C.brown, },
+  stopText: { fontFamily: "Jost", fontWeight: "400", fontSize: 13, color: C.rose, },
 });
 
 export default function CommunityScreen() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [passwordConfirm, setPasswordConfirm] = useState("");
-  const [name, setName] = useState("");
   const [fehler, setFehler] = useState("");
   const [checking, setChecking] = useState(true);
   const [userName, setUserName] = useState("");
@@ -516,8 +365,8 @@ export default function CommunityScreen() {
   // Audio für Meditationen
   const audio = useCommunityAudio();
 
-  // Admin-Erkennung (hallo@seelenplanerin.de = Admin)
-  const isAdmin = currentUser?.email?.toLowerCase() === "hallo@seelenplanerin.de";
+  // Community identities never grant admin powers. Administration remains in the verified admin area.
+  const isAdmin = false;
 
   const handleDeletePost = async (postId: string) => {
     Alert.alert(
@@ -538,230 +387,73 @@ export default function CommunityScreen() {
     );
   };
 
-  // E-Mail-Einwilligung vom Server laden
   const loadEmailConsent = async (userEmail: string) => {
     try {
-      const API_URL = getApiBaseUrl();
-      const res = await fetch(`${API_URL}/api/trpc/communityUsers.getEmailConsent?input=${encodeURIComponent(JSON.stringify({ json: { email: userEmail } }))}`);
-      const data = await res.json();
-      const result = data?.result?.data?.json || data?.result?.data;
-      if (result) {
-        setEmailConsent(result.consent === true);
-      }
-    } catch (e) {
-      // Fallback: lokalen Wert laden
-      const stored = await AsyncStorage.getItem(`email_consent_${userEmail}`);
-      if (stored !== null) setEmailConsent(stored === "true");
-    }
+      const result = await communityRequest<{ consent: boolean }>("communityUsers.getEmailConsent", { email: userEmail });
+      setEmailConsent(result.consent === true);
+    } catch { setEmailConsent(false); }
   };
-
   const handleToggleEmailConsent = async (newValue: boolean) => {
     if (!currentUser || consentLoading) return;
     setConsentLoading(true);
-    setEmailConsent(newValue);
     try {
-      const API_URL = getApiBaseUrl();
-      await fetch(`${API_URL}/api/trpc/communityUsers.updateEmailConsent`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ json: { email: currentUser.email, consent: newValue } }),
-      });
-      await AsyncStorage.setItem(`email_consent_${currentUser.email}`, String(newValue));
-    } catch (e) {
-      // Bei Fehler: trotzdem lokal speichern
-      await AsyncStorage.setItem(`email_consent_${currentUser.email}`, String(newValue));
-    } finally {
-      setConsentLoading(false);
-    }
+      await communityRequest("communityUsers.updateEmailConsent", { email: currentUser.email, consent: newValue }, true);
+      setEmailConsent(newValue);
+    } catch { Alert.alert("Nicht gespeichert", "Die Einwilligung konnte nicht auf dem Server bestätigt werden."); }
+    finally { setConsentLoading(false); }
   };
-
-  useEffect(() => {
-    AsyncStorage.getItem(CURRENT_USER_KEY).then((data) => {
-      if (data) {
-        const user = JSON.parse(data) as CommunityUser;
-        setIsLoggedIn(true);
-        setUserName(user.name || user.email.split("@")[0]);
-        setCurrentUser(user);
-        loadEmailConsent(user.email);
-        // Prüfe ob Passwort geändert werden muss
-        if (user.mustChangePassword) {
-          setShowChangePw(true);
-        }
-      }
-      setChecking(false);
-    });
-  }, []);
-
-  // Posts und Q&A laden bei Focus
-  useFocusEffect(
-    useCallback(() => {
-      getPosts().then(setPosts);
-      getQAFragen().then(setQaFragen);
-    }, [])
-  );
+  useEffect(() => subscribeCommunitySession(() => {
+    setIsLoggedIn(false); setCurrentUser(null); setQaFragen([]); audio.stop();
+  }), [audio.stop]);
+  // Every focus requires a fresh server identity; cached profile/password data grants nothing.
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    setChecking(true);
+    setIsLoggedIn(false);
+    setQaFragen([]);
+    getCommunityMe().then(async user => {
+      if (!active) return;
+      setCurrentUser(user); setUserName(user.name); setIsLoggedIn(true);
+      setShowChangePw(user.mustChangePassword);
+      void loadEmailConsent(user.email);
+      getPosts().then(items => { if (active) setPosts(items); });
+      getQAFragen().then(items => { if (active) setQaFragen(items); });
+    }).catch(() => { if (active) { setCurrentUser(null); setIsLoggedIn(false); } })
+      .finally(() => { if (active) setChecking(false); });
+    return () => { active = false; setIsLoggedIn(false); audio.stop(); };
+  }, [audio.stop]));
 
   const validateEmail = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 
   const handleLogin = async () => {
-    if (!email.trim()) { setFehler("Bitte gib deine E-Mail-Adresse ein."); return; }
-    if (!validateEmail(email.trim())) { setFehler("Bitte gib eine gültige E-Mail-Adresse ein."); return; }
-    if (!password.trim()) { setFehler("Bitte gib dein Passwort ein."); return; }
-
+    if (!validateEmail(email.trim()) || !password) { setFehler("Bitte gib deine E-Mail-Adresse und dein Passwort ein."); return; }
+    setChecking(true);
     try {
-      const API_URL = getApiBaseUrl();
-      // Direkt die Server-Login-Route nutzen (prüft Passwort in der DB)
-      const res = await fetch(`${API_URL}/api/trpc/communityUsers.login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ json: { email: email.trim().toLowerCase(), password: password } }),
-      });
-      const data = await res.json();
-      const result = data?.result?.data?.json || data?.result?.data;
-
-      if (result?.error === "not_found") {
-        setFehler("Kein Konto mit dieser E-Mail gefunden. Dein Zugang wird von der Seelenplanerin angelegt.");
-        return;
-      }
-      if (result?.error === "wrong_password") {
-        setFehler("Falsches Passwort. Bitte versuche es erneut.");
-        return;
-      }
-      if (result?.success && result.user) {
-        const found: CommunityUser = {
-          email: result.user.email,
-          password: password,
-          name: result.user.name,
-          mustChangePassword: result.user.mustChangePassword === true,
-        };
-        setIsLoggedIn(true);
-        setUserName(found.name || found.email.split("@")[0]);
-        setCurrentUser(found);
-        setFehler("");
-        await AsyncStorage.setItem(CURRENT_USER_KEY, JSON.stringify(found));
-        registerPushTokenWithServer().catch(() => {});
-        if (found.mustChangePassword) {
-          setShowChangePw(true);
-        }
-      } else {
-        setFehler("Anmeldung fehlgeschlagen. Bitte versuche es erneut.");
-      }
-    } catch (e: any) {
-      console.error('Login error:', e?.message || e);
-      // Fallback: versuche mit gecachten Daten
-      try {
-        const cached = await AsyncStorage.getItem(USERS_KEY);
-        const users: CommunityUser[] = cached ? JSON.parse(cached) : [];
-        const emailLower = email.trim().toLowerCase();
-        const found = users.find(u => u.email.toLowerCase() === emailLower);
-        if (!found) { setFehler("Verbindungsfehler und kein lokaler Cache vorhanden."); return; }
-        if (found.password !== password) { setFehler("Falsches Passwort."); return; }
-        setIsLoggedIn(true);
-        setUserName(found.name || found.email.split("@")[0]);
-        setCurrentUser(found);
-        setFehler("");
-        await AsyncStorage.setItem(CURRENT_USER_KEY, JSON.stringify(found));
-        registerPushTokenWithServer().catch(() => {});
-        if (found.mustChangePassword) setShowChangePw(true);
-      } catch {
-        setFehler("Verbindungsfehler. Bitte versuche es erneut.");
-      }
-    }
+      const user = await loginCommunity(email, password);
+      setCurrentUser(user); setUserName(user.name); setIsLoggedIn(true);
+      setPassword(""); setFehler(""); setShowChangePw(user.mustChangePassword);
+      void loadEmailConsent(user.email);
+      setPosts(await getPosts()); setQaFragen(await getQAFragen());
+    } catch { setFehler("Anmeldung nicht möglich. Bitte prüfe deine Zugangsdaten oder kontaktiere die Seelenplanerin."); }
+    finally { setChecking(false); }
   };
-
-  const handleRegister = async () => {
-    if (!name.trim()) { setFehler("Bitte gib deinen Namen ein."); return; }
-    if (!email.trim()) { setFehler("Bitte gib deine E-Mail-Adresse ein."); return; }
-    if (!validateEmail(email.trim())) { setFehler("Bitte gib eine gültige E-Mail-Adresse ein."); return; }
-    if (!password.trim()) { setFehler("Bitte wähle ein Passwort."); return; }
-    if (password.length < 4) { setFehler("Das Passwort muss mindestens 4 Zeichen haben."); return; }
-    if (password !== passwordConfirm) { setFehler("Die Passwörter stimmen nicht überein."); return; }
-
-    const emailLower = email.trim().toLowerCase();
-    const newUser: CommunityUser = { email: emailLower, password, name: name.trim() };
-
-    try {
-      // Nutzer in der Datenbank anlegen
-      const API_URL = getApiBaseUrl();
-      const res = await fetch(`${API_URL}/api/trpc/communityUsers.create`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ json: { email: emailLower, password, name: name.trim(), mustChangePassword: 0 } }),
-      });
-      const data = await res.json();
-      const result = data?.result?.data?.json || data?.result?.data;
-
-      if (result?.error === "exists") {
-        setFehler("Diese E-Mail ist bereits registriert. Bitte logge dich ein.");
-        return;
-      }
-      if (!result?.success) {
-        setFehler("Fehler beim Erstellen des Kontos. Bitte versuche es erneut.");
-        return;
-      }
-    } catch (e: any) {
-      console.error('Register error:', e?.message || e);
-      // Fallback: lokal speichern
-      const users = await getUsers();
-      const exists = users.find(u => u.email.toLowerCase() === emailLower);
-      if (exists) {
-        setFehler("Diese E-Mail ist bereits registriert. Bitte logge dich ein.");
-        return;
-      }
-      users.push(newUser);
-      await saveUsers(users);
-    }
-
-    await AsyncStorage.setItem(CURRENT_USER_KEY, JSON.stringify(newUser));
-    registerPushTokenWithServer().catch(() => {});
-    setIsLoggedIn(true);
-    setUserName(newUser.name);
-    setCurrentUser(newUser);
-    setFehler("");
-  };
-
   const handleLogout = async () => {
-    setIsLoggedIn(false);
-    setEmail("");
-    setPassword("");
-    setPasswordConfirm("");
-    setName("");
-    setUserName("");
-    setCurrentUser(null);
-    setMode("login");
-    setShowNewPost(false);
-    setShowChangePw(false);
-    await AsyncStorage.removeItem(CURRENT_USER_KEY);
+    audio.stop(); setIsLoggedIn(false); setCurrentUser(null); setQaFragen([]);
+    setEmail(""); setPassword(""); setUserName(""); setShowNewPost(false); setShowChangePw(false);
+    try { await logoutCommunity(); } catch { /* Local token is cleared even when the server is unavailable. */ }
   };
-
   const handleChangePassword = async () => {
-    if (!newPw.trim()) { setFehler("Bitte gib ein neues Passwort ein."); return; }
     if (newPw.length < 4) { setFehler("Das Passwort muss mindestens 4 Zeichen haben."); return; }
     if (newPw !== newPwConfirm) { setFehler("Die Passwörter stimmen nicht überein."); return; }
-
-    if (currentUser) {
-      // Passwort in DB aktualisieren
-      try {
-        const API_URL = getApiBaseUrl();
-        await fetch(`${API_URL}/api/trpc/communityUsers.update`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ json: { email: currentUser.email, password: newPw, mustChangePassword: 0 } }),
-        });
-      } catch (e) {
-        // Fallback: AsyncStorage
-        const users = await getUsers();
-        const idx = users.findIndex(u => u.email === currentUser.email);
-        if (idx >= 0) { users[idx].password = newPw; users[idx].mustChangePassword = false; await saveUsers(users); }
-      }
-      const updatedUser = { ...currentUser, password: newPw, mustChangePassword: false };
-      setCurrentUser(updatedUser);
-      await AsyncStorage.setItem(CURRENT_USER_KEY, JSON.stringify(updatedUser));
-    }
-    setShowChangePw(false);
-    setNewPw("");
-    setNewPwConfirm("");
-    setFehler("");
-    Alert.alert("Passwort geändert", "Dein neues Passwort wurde gespeichert.");
+    if (!currentUser) return;
+    try {
+      const result = await communityRequest<{ success: boolean; token?: string }>("communityUsers.update", { email: currentUser.email, password: newPw, mustChangePassword: 0 }, true);
+      if (!result.success || !result.token) throw new Error("Keine Sitzungsbestätigung");
+      await setCommunityToken(result.token);
+      setCurrentUser(await getCommunityMe());
+      setShowChangePw(false); setNewPw(""); setNewPwConfirm(""); setFehler("");
+      Alert.alert("Passwort geändert", "Dein neues Passwort wurde auf dem Server gespeichert.");
+    } catch { setFehler("Keine Serverbestätigung. Bitte erneut anmelden oder die Seelenplanerin kontaktieren."); }
   };
 
   const handleSendFrage = async () => {
@@ -810,13 +502,13 @@ export default function CommunityScreen() {
   };
 
   if (checking) {
-    return <ScreenContainer><View style={{ flex: 1, backgroundColor: C.bg }} /></ScreenContainer>;
+    return <ScreenContainer containerClassName="bg-[#3E0E1A]" style={{ backgroundColor: C.bg }}><View style={{ flex: 1, backgroundColor: C.bg }} /></ScreenContainer>;
   }
 
   // ── Passwort ändern (nach erstem Login mit temporärem Passwort) ──
   if (isLoggedIn && showChangePw) {
     return (
-      <ScreenContainer containerClassName="bg-background">
+      <ScreenContainer containerClassName="bg-[#3E0E1A]" style={{ backgroundColor: C.bg }}>
         <KeyboardAvoidingView
           style={{ flex: 1, backgroundColor: C.bg }}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -869,14 +561,17 @@ export default function CommunityScreen() {
   // ── Login / Registrierung ──
   if (!isLoggedIn) {
     return (
-      <ScreenContainer containerClassName="bg-background">
+      <ScreenContainer containerClassName="bg-[#3E0E1A]" style={{ backgroundColor: C.bg }}>
         <KeyboardAvoidingView
           style={{ flex: 1, backgroundColor: C.bg }}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
         >
           <ScrollView contentContainerStyle={s.loginContainer} keyboardShouldPersistTaps="handled">
+            <TouchableOpacity style={s.loginBack} onPress={() => router.replace("/(tabs)/ich" as any)} accessibilityRole="button" accessibilityLabel="Zurück zu Ich" activeOpacity={0.8}>
+              <Text style={s.loginBackText}>← Zurück zu Ich</Text>
+            </TouchableOpacity>
             <Text style={s.loginEmoji}>🌸</Text>
-            <Text style={s.loginTitel}>Community</Text>
+            <Text style={s.loginTitel}>Inner Circle</Text>
             <Text style={s.loginSub}>
               Melde dich an, um in deinen Seelenraum zu gelangen.
             </Text>
@@ -927,82 +622,15 @@ export default function CommunityScreen() {
 
               <TouchableOpacity
                   style={s.forgotBtn}
-                  onPress={async () => {
-                    if (!email.trim()) {
-                      setFehler("Bitte gib zuerst deine E-Mail-Adresse ein.");
-                      return;
-                    }
-                    try {
-                      // Prüfe ob Nutzer in DB existiert
-                      const API_URL_PW = getApiBaseUrl();
-                      let userFound = false;
-                      let userName = "";
-                      try {
-                        const checkRes = await fetch(`${API_URL_PW}/api/trpc/communityUsers.login`, {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ json: { email: email.trim().toLowerCase(), password: "___check___" } }),
-                        });
-                        const checkJson = await checkRes.json();
-                        const checkResult = checkJson?.result?.data?.json || checkJson?.result?.data;
-                        // not_found = Nutzer existiert nicht, wrong_password = Nutzer existiert
-                        if (checkResult?.error === "not_found") {
-                          setFehler("Kein Konto mit dieser E-Mail gefunden.");
-                          return;
-                        }
-                        userFound = true;
-                        userName = checkResult?.user?.name || email.trim().split("@")[0];
-                      } catch (e) {
-                        const users = await getUsers();
-                        const userIdx = users.findIndex(u => u.email.toLowerCase() === email.trim().toLowerCase());
-                        if (userIdx === -1) {
-                          setFehler("Kein Konto mit dieser E-Mail gefunden.");
-                          return;
-                        }
-                        userFound = true;
-                        userName = users[userIdx].name;
-                      }
-                      if (!userFound) {
-                        setFehler("Kein Konto mit dieser E-Mail gefunden.");
-                        return;
-                      }
-                      const tempPw = Math.random().toString(36).slice(2, 8);
-                      // Passwort in DB aktualisieren
-                      try {
-                        await fetch(`${API_URL_PW}/api/trpc/communityUsers.update`, {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ json: { email: email.trim().toLowerCase(), password: tempPw, mustChangePassword: 1 } }),
-                        });
-                      } catch (e) {
-                        // Fallback
-                        const users = await getUsers();
-                        const userIdx = users.findIndex(u => u.email.toLowerCase() === email.trim().toLowerCase());
-                        if (userIdx >= 0) { users[userIdx].password = tempPw; users[userIdx].mustChangePassword = true; await saveUsers(users); }
-                      }
-                      // E-Mail senden über Server
-                      try {
-                        const API_URL_EMAIL = getApiBaseUrl();
-                        await fetch(`${API_URL_EMAIL}/api/trpc/email.sendPasswordReset`, {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ json: { toEmail: email.trim(), toName: userName || "Seele", tempPassword: tempPw } }),
-                        });
-                      } catch (e) { /* E-Mail-Fehler ignorieren, PW wurde trotzdem geändert */ }
-                      setFehler("");
-                      setResetSent(true);
-                    } catch {
-                      Alert.alert("Fehler", "Beim Zurücksetzen ist ein Fehler aufgetreten.");
-                    }
-                  }}
+                  onPress={() => { setFehler(""); setResetSent(true); }}
                   activeOpacity={0.7}
                 >
                   <Text style={s.forgotText}>Passwort vergessen?</Text>
                 </TouchableOpacity>
                 {resetSent && (
-                  <View style={{ backgroundColor: "#F0F7F0", borderRadius: 12, padding: 14, marginTop: 12, borderWidth: 1, borderColor: "#C8E6C9" }}>
-                    <Text style={{ fontSize: 14, color: "#2E7D32", textAlign: "center", fontWeight: "600", lineHeight: 20 }}>
-                      ✉️ Ein neues Passwort wurde an {email.trim()} gesendet. Prüfe deinen Posteingang (auch den Spam-Ordner).
+                  <View style={{ backgroundColor: C.goldLight, borderRadius: 12, padding: 14, marginTop: 12, borderWidth: 1, borderColor: C.border }}>
+                    <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 14, color: C.brown, textAlign: "center", lineHeight: 20 }}>
+                      Bitte kontaktiere hallo@seelenplanerin.de für Unterstützung mit deinem Zugang. Hier wird kein Passwort zurückgesetzt.
                     </Text>
                   </View>
                 )}
@@ -1016,15 +644,15 @@ export default function CommunityScreen() {
 
   // ── Eingeloggt: Community-Feed ──
   return (
-    <ScreenContainer containerClassName="bg-background">
+    <ScreenContainer containerClassName="bg-[#3E0E1A]" style={{ backgroundColor: C.bg }}>
       <KeyboardAvoidingView
         style={{ flex: 1, backgroundColor: C.bg }}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
-        <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={s.frame} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
           <View style={s.header}>
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" }}>
-              <View>
+              <View style={{ flex: 1, paddingRight: 12 }}>
                 <Text style={s.headerTitle}>Community 🌸</Text>
                 <Text style={s.headerSub}>
                   Willkommen, {userName}! Schön, dass du da bist.
@@ -1045,7 +673,7 @@ export default function CommunityScreen() {
             activeOpacity={0.85}
           >
             <View style={s.premiumHeroInner}>
-              <Text style={{ fontSize: 40, marginBottom: 8 }}>👑</Text>
+              <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 40, marginBottom: 8 }}>👑</Text>
               <Text style={s.premiumHeroTitle}>Inner Circle</Text>
               <Text style={s.premiumHeroSub}>
                 Dein exklusiver Zugang zu Zyklustracker, Mondkalender & geführten Meditationen
@@ -1081,7 +709,7 @@ export default function CommunityScreen() {
           {/* ── FRAGE AN DIE SEELENPLANERIN ── */}
           {/* ══════════════════════════════════════════════ */}
           <View style={s.qaSection}>
-            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
               <Text style={s.sec}>🌙 Frage an die Seelenplanerin</Text>
               <TouchableOpacity
                 style={s.qaAskBtn}
@@ -1094,7 +722,7 @@ export default function CommunityScreen() {
 
             {frageGesendet && (
               <View style={s.qaSuccessBox}>
-                <Text style={{ fontSize: 18, marginBottom: 4 }}>✅</Text>
+                <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 18, marginBottom: 4 }}>✅</Text>
                 <Text style={s.qaSuccessText}>Deine Frage wurde gesendet! Die Seelenplanerin wird sie bald beantworten.</Text>
               </View>
             )}
@@ -1130,7 +758,7 @@ export default function CommunityScreen() {
                   <View key={f.id} style={s.qaCard}>
                     <View style={s.qaFrageRow}>
                       <View style={s.qaFrageAvatar}>
-                        <Text style={{ fontSize: 14 }}>🙋</Text>
+                        <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 14 }}>🙋</Text>
                       </View>
                       <View style={{ flex: 1 }}>
                         <Text style={s.qaFrageVon}>{f.von}</Text>
@@ -1142,7 +770,7 @@ export default function CommunityScreen() {
                       <View style={s.qaAntwortBox}>
                         <View style={s.qaAntwortHeader}>
                           <View style={s.qaAntwortAvatar}>
-                            <Text style={{ fontSize: 12 }}>🌸</Text>
+                            <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 12 }}>🌸</Text>
                           </View>
                           <Text style={s.qaAntwortVon}>Die Seelenplanerin</Text>
                           {f.antwortDatum && <Text style={s.qaAntwortDatum}>{formatDatum(f.antwortDatum)}</Text>}
@@ -1158,12 +786,12 @@ export default function CommunityScreen() {
             {/* Unbeantwortete Fragen */}
             {qaFragen.filter(f => !f.antwort).length > 0 && (
               <View style={{ marginBottom: 8 }}>
-                <Text style={{ fontSize: 13, color: C.muted, marginHorizontal: 16, marginBottom: 8, fontStyle: "italic" }}>Warten auf Antwort...</Text>
+                <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 13, color: C.muted, marginHorizontal: 16, marginBottom: 8, fontStyle: "italic" }}>Warten auf Antwort...</Text>
                 {qaFragen.filter(f => !f.antwort).map(f => (
                   <View key={f.id} style={[s.qaCard, { borderStyle: "dashed" as any }]}>
                     <View style={s.qaFrageRow}>
                       <View style={s.qaFrageAvatar}>
-                        <Text style={{ fontSize: 14 }}>🙋</Text>
+                        <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 14 }}>🙋</Text>
                       </View>
                       <View style={{ flex: 1 }}>
                         <Text style={s.qaFrageVon}>{f.von}</Text>
@@ -1213,15 +841,15 @@ export default function CommunityScreen() {
                         </View>
                       ) : (
                         <TouchableOpacity
-                          style={{ marginTop: 10, backgroundColor: C.goldLight, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 14, alignItems: "center", borderWidth: 1, borderColor: "#E8D5B0" }}
+                          style={{ marginTop: 10, backgroundColor: C.goldLight, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 14, alignItems: "center", borderWidth: 1, borderColor: C.gold + "40" }}
                           onPress={() => { setReplyingTo(f.id); setReplyText(""); }}
                           activeOpacity={0.85}
                         >
-                          <Text style={{ color: C.brown, fontWeight: "700", fontSize: 13 }}>💌 Jetzt antworten</Text>
+                          <Text style={{ color: C.brown, fontFamily: "Jost-Light", fontWeight: "400", fontSize: 13 }}>💌 Jetzt antworten</Text>
                         </TouchableOpacity>
                       )
                     ) : (
-                      <Text style={{ fontSize: 12, color: C.muted, fontStyle: "italic", marginTop: 8 }}>🕒 Die Seelenplanerin wird bald antworten...</Text>
+                      <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 12, color: C.muted, fontStyle: "italic", marginTop: 8 }}>🕒 Die Seelenplanerin wird bald antworten...</Text>
                     )}
                   </View>
                 ))}
@@ -1233,7 +861,7 @@ export default function CommunityScreen() {
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16, gap: 12, paddingBottom: 4 }}>
             {ANGEBOTE.map((a, i) => (
               <TouchableOpacity key={i} style={s.angebotCard} onPress={() => void openSeelenplanerinUrl(a.url)} activeOpacity={0.85}>
-                <Text style={{ fontSize: 32, marginBottom: 8 }}>{a.emoji}</Text>
+                <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 32, marginBottom: 8 }}>{a.emoji}</Text>
                 <Text style={s.angebotTitel}>{a.titel}</Text>
                 <Text style={s.angebotBeschreibung}>{a.beschreibung}</Text>
                 <Text style={s.angebotPreis}>{a.preis}</Text>
@@ -1244,7 +872,7 @@ export default function CommunityScreen() {
 
           {/* ── Neuen Beitrag schreiben ── */}
           <View style={s.newPostSection}>
-            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center" }}>
               <Text style={s.sec}>💬 Community-Beiträge</Text>
               <TouchableOpacity
                 style={s.newPostToggle}
@@ -1266,7 +894,7 @@ export default function CommunityScreen() {
                       onPress={() => setSelectedEmoji(e)}
                       activeOpacity={0.7}
                     >
-                      <Text style={{ fontSize: 22 }}>{e}</Text>
+                      <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 22 }}>{e}</Text>
                     </TouchableOpacity>
                   ))}
                 </ScrollView>
@@ -1301,11 +929,11 @@ export default function CommunityScreen() {
           </View>
 
           {/* ── Posts ── */}
-          {posts.map(post => (
+          {visibleCommunityPosts(posts).map(post => (
             <View key={post.id} style={[s.postCard, post.istLara && s.postCardLara]}>
               <View style={s.postHeader}>
                 <View style={[s.postAvatar, post.istLara && s.postAvatarLara]}>
-                  <Text style={{ fontSize: 18 }}>{post.emoji}</Text>
+                  <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 18 }}>{post.emoji}</Text>
                 </View>
                 <View style={{ flex: 1 }}>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -1362,12 +990,12 @@ export default function CommunityScreen() {
             onPress={() => Linking.openURL("https://www.instagram.com/die.seelenplanerin")}
             activeOpacity={0.85}
           >
-            <Text style={{ fontSize: 28 }}>📸</Text>
+            <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 28 }}>📸</Text>
             <View style={{ flex: 1 }}>
               <Text style={s.instagramTitel}>Folge mir auf Instagram</Text>
               <Text style={s.instagramHandle}>@die.seelenplanerin</Text>
             </View>
-            <Text style={{ fontSize: 20, color: C.muted }}>›</Text>
+            <Text style={{ fontFamily: "Jost-Light", fontWeight: "400", fontSize: 20, color: C.muted }}>›</Text>
           </TouchableOpacity>
 
           <View style={{ height: 40 }} />
@@ -1378,65 +1006,68 @@ export default function CommunityScreen() {
 }
 
 const s = StyleSheet.create({
-  loginContainer: { flexGrow: 1, backgroundColor: C.bg, padding: 24, justifyContent: "center", alignItems: "center", minHeight: 600 },
-  loginEmoji: { fontSize: 60, marginBottom: 16 },
-  loginTitel: { fontSize: 32, fontWeight: "700", color: C.brown, marginBottom: 8, fontFamily: "DancingScript" },
-  loginSub: { fontSize: 14, color: C.muted, textAlign: "center", lineHeight: 21, marginBottom: 20, maxWidth: 300 },
+  frame: { width: "100%", maxWidth: 860, alignSelf: "center" },
+  loginContainer: { flexGrow: 1, width: "100%", maxWidth: 860, alignSelf: "center", backgroundColor: C.bg, padding: 24, justifyContent: "center", alignItems: "center", minHeight: 600 },
+  loginBack: { alignSelf: "flex-start", borderRadius: 99, paddingVertical: 12, paddingHorizontal: 16, borderWidth: 1, borderColor: C.border, marginBottom: 24 },
+  loginBackText: { fontFamily: "Jost", fontWeight: "400", fontSize: 14, color: C.brownMid },
+  loginEmoji: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 60, marginBottom: 16 },
+  loginTitel: { fontFamily: "CormorantGaramond", fontWeight: "400", fontSize: 40, color: C.brown, marginBottom: 8 },
+  loginSub: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 14, color: C.muted, textAlign: "center", lineHeight: 21, marginBottom: 20, maxWidth: 300 },
   tabRow: { flexDirection: "row", marginBottom: 16, backgroundColor: C.surface, borderRadius: 12, padding: 3, width: "100%" },
   tab: { flex: 1, paddingVertical: 10, borderRadius: 10, alignItems: "center" },
-  tabActive: { backgroundColor: C.card, shadowColor: "#000", shadowOpacity: 0.08, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
-  tabText: { fontSize: 14, color: C.muted, fontWeight: "600" },
+  tabActive: { backgroundColor: C.card, shadowColor: C.bg, shadowOpacity: 0.08, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
+  tabText: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 14, color: C.muted, },
   tabTextActive: { color: C.brown },
-  loginCard: { width: "100%", backgroundColor: C.card, borderRadius: 20, padding: 20, borderWidth: 1, borderColor: C.border, marginBottom: 16 },
-  loginLabel: { fontSize: 13, color: C.brownMid, marginBottom: 6, fontWeight: "600" },
-  loginInput: { backgroundColor: C.surface, borderRadius: 12, padding: 14, fontSize: 15, color: C.brown, borderWidth: 1, borderColor: C.border, marginBottom: 8 },
-  loginFehler: { fontSize: 13, color: "#C87C82", marginBottom: 10, textAlign: "center" },
-  loginBtn: { backgroundColor: C.rose, borderRadius: 12, paddingVertical: 14, alignItems: "center", marginTop: 4 },
+  loginCard: { width: "100%", maxWidth: 480, backgroundColor: C.card, borderRadius: 20, padding: 20, borderWidth: 1, borderColor: C.border, marginBottom: 16 },
+  loginLabel: { fontFamily: "Jost", fontWeight: "400", fontSize: 13, color: C.brownMid, marginBottom: 6, },
+  loginInput: { backgroundColor: C.surface, borderRadius: 12, padding: 14, fontFamily: "Jost-Light", fontWeight: "400", fontSize: 15, color: C.brown, borderWidth: 1, borderColor: C.border, marginBottom: 8 },
+  loginFehler: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 13, color: C.muted, marginBottom: 10, textAlign: "center" },
+  loginBtn: { backgroundColor: C.rose, borderRadius: 99, paddingVertical: 14, alignItems: "center", marginTop: 4 },
   forgotBtn: { alignItems: "center", marginTop: 12 },
-  forgotText: { fontSize: 13, color: C.rose, fontWeight: "600" },
-  loginBtnText: { color: "#FFF", fontWeight: "700", fontSize: 15 },
+  forgotText: { fontFamily: "Jost", fontWeight: "400", fontSize: 13, color: C.rose, },
+  loginBtnText: { color: "#F4E6E2", fontFamily: "Jost", fontWeight: "400", fontSize: 15 },
   header: { backgroundColor: C.roseLight, padding: 20, paddingTop: 24 },
-  headerTitle: { fontSize: 30, fontWeight: "700", color: C.brown, fontFamily: "DancingScript" },
-  headerSub: { fontSize: 14, color: C.muted, marginTop: 4 },
-  logoutBtn: { paddingHorizontal: 12, paddingVertical: 6, backgroundColor: C.card, borderRadius: 10, borderWidth: 1, borderColor: C.border },
-  logoutText: { fontSize: 12, color: C.muted },
-  sec: { fontSize: 17, fontWeight: "700", color: C.brown, marginHorizontal: 16, marginTop: 20, marginBottom: 12 },
+  headerTitle: { fontFamily: "CormorantGaramond", fontWeight: "400", fontSize: 36, color: C.brown },
+  headerSub: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 14, color: C.muted, marginTop: 4 },
+  logoutBtn: { paddingHorizontal: 12, paddingVertical: 6, backgroundColor: C.card, borderRadius: 99, borderWidth: 1, borderColor: C.border },
+  logoutText: { fontFamily: "Jost", fontWeight: "400", fontSize: 12, color: C.muted },
+  sec: { fontFamily: "CormorantGaramond", fontWeight: "400", fontSize: 24, color: C.brown, marginHorizontal: 16, marginTop: 20, marginBottom: 12 },
   angebotCard: { width: 180, backgroundColor: C.card, borderRadius: 16, padding: 16, borderWidth: 1, borderColor: C.border, alignItems: "center" },
-  angebotTitel: { fontSize: 15, fontWeight: "700", color: C.brown, marginBottom: 4, textAlign: "center" },
-  angebotBeschreibung: { fontSize: 11, color: C.muted, textAlign: "center", lineHeight: 16, marginBottom: 8 },
-  angebotPreis: { fontSize: 16, fontWeight: "700", color: C.rose, marginBottom: 10 },
-  angebotBtn: { backgroundColor: C.rose, borderRadius: 10, paddingVertical: 8, paddingHorizontal: 16 },
-  angebotBtnText: { color: "#FFF", fontWeight: "700", fontSize: 13 },
+  angebotTitel: { fontFamily: "CormorantGaramond", fontWeight: "400", fontSize: 24, color: C.brown, marginBottom: 4, textAlign: "center" },
+  angebotBeschreibung: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 11, color: C.muted, textAlign: "center", lineHeight: 16, marginBottom: 8 },
+  angebotPreis: { fontFamily: "Jost", fontWeight: "400", fontSize: 16, color: C.rose, marginBottom: 10 },
+  angebotBtn: { backgroundColor: C.rose, borderRadius: 99, paddingVertical: 8, paddingHorizontal: 16 },
+  angebotBtnText: { color: "#F4E6E2", fontFamily: "Jost", fontWeight: "400", fontSize: 13 },
   postCard: { marginHorizontal: 16, marginBottom: 12, backgroundColor: C.card, borderRadius: 16, padding: 16, borderWidth: 1, borderColor: C.border },
   postCardLara: { backgroundColor: C.roseLight, borderColor: C.rose },
   postHeader: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 10 },
   postAvatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: C.goldLight, alignItems: "center", justifyContent: "center" },
   postAvatarLara: { backgroundColor: C.rose },
-  postVon: { fontSize: 14, fontWeight: "700", color: C.brown },
+  postVon: { fontFamily: "Jost", fontWeight: "400", fontSize: 14, color: C.brown },
   laraTag: { backgroundColor: C.gold, borderRadius: 8, paddingHorizontal: 6, paddingVertical: 2 },
-  laraTagText: { fontSize: 10, color: "#FFF", fontWeight: "700" },
-  postDatum: { fontSize: 11, color: C.muted },
-  postTitel: { fontSize: 15, fontWeight: "700", color: C.brown, marginBottom: 6 },
-  postText: { fontSize: 13, color: C.brownMid, lineHeight: 20 },
+  laraTagText: { fontFamily: "Jost", fontWeight: "400", fontSize: 10, color: C.bg, },
+  postDatum: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 11, color: C.muted },
+  postTitel: { fontFamily: "CormorantGaramond", fontWeight: "400", fontSize: 24, color: C.brown, marginBottom: 6 },
+  postText: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 13, color: C.brownMid, lineHeight: 20 },
   instagramCard: { marginHorizontal: 16, marginTop: 8, backgroundColor: C.card, borderRadius: 16, padding: 16, flexDirection: "row", alignItems: "center", gap: 12, borderWidth: 1, borderColor: C.border },
-  instagramTitel: { fontSize: 14, fontWeight: "700", color: C.brown },
-  instagramHandle: { fontSize: 13, color: C.rose },
+  instagramTitel: { fontFamily: "CormorantGaramond", fontWeight: "400", fontSize: 23, color: C.brown },
+  instagramHandle: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 13, color: C.rose },
   premiumHero: {
     marginHorizontal: 16, marginTop: 16, marginBottom: 4,
     borderRadius: 24, overflow: "hidden",
-    shadowColor: "#C9A96E", shadowOpacity: 0.25, shadowRadius: 16,
+    shadowColor: C.gold, shadowOpacity: 0.25, shadowRadius: 16,
     shadowOffset: { width: 0, height: 6 }, elevation: 8,
   },
   premiumHeroInner: {
-    backgroundColor: "#F9EDE8", borderRadius: 24, padding: 24,
-    alignItems: "center", borderWidth: 1, borderColor: "#EDD9D0",
+    backgroundColor: C.roseLight, borderRadius: 24, padding: 24,
+    alignItems: "center", borderWidth: 1, borderColor: C.border,
   },
   premiumHeroTitle: {
-    fontSize: 24, fontWeight: "800", color: C.brown, marginBottom: 8,
+    fontFamily: "CormorantGaramond", fontWeight: "400", fontSize: 34, color: C.brown, marginBottom: 8,
     letterSpacing: 1,
   },
   premiumHeroSub: {
-    fontSize: 14, color: C.brownMid, textAlign: "center",
+    fontFamily: "Jost-Light", fontWeight: "400", fontSize: 14, color: C.brownMid, textAlign: "center",
     lineHeight: 21, marginBottom: 16, maxWidth: 280,
   },
   premiumHeroFeatures: {
@@ -1446,46 +1077,44 @@ const s = StyleSheet.create({
     flexDirection: "row", alignItems: "center", gap: 10,
     paddingVertical: 6, paddingHorizontal: 12,
   },
-  premiumFeatureIcon: { fontSize: 18 },
+  premiumFeatureIcon: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 18 },
   premiumFeatureText: {
-    fontSize: 14, color: C.brownMid, fontWeight: "600",
-  },
+    fontFamily: "Jost-Light", fontWeight: "400", fontSize: 14, color: C.brownMid, },
   premiumHeroBtn: {
-    backgroundColor: C.gold, borderRadius: 14, paddingVertical: 14,
+    backgroundColor: C.gold, borderRadius: 99, paddingVertical: 14,
     paddingHorizontal: 32, alignItems: "center", width: "100%",
   },
   premiumHeroBtnText: {
-    color: "#FFF", fontSize: 16, fontWeight: "700",
-  },
+    color: "#F4E6E2", fontFamily: "Jost", fontWeight: "400", fontSize: 16, },
 
   // Q&A – Frage an die Seelenplanerin
   qaSection: { marginTop: 8 },
   qaAskBtn: {
-    backgroundColor: C.goldLight, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 8,
-    marginRight: 16, borderWidth: 1, borderColor: "#E8D5B0",
+    backgroundColor: C.goldLight, borderRadius: 99, paddingHorizontal: 14, paddingVertical: 8,
+    marginRight: 16, borderWidth: 1, borderColor: C.gold + "40",
   },
-  qaAskBtnText: { color: C.brown, fontSize: 13, fontWeight: "700" },
+  qaAskBtnText: { color: "#F4E6E2", fontFamily: "Jost", fontWeight: "400", fontSize: 13, },
   qaSuccessBox: {
-    marginHorizontal: 16, marginBottom: 12, backgroundColor: "#F0F7F0",
+    marginHorizontal: 16, marginBottom: 12, backgroundColor: C.goldLight,
     borderRadius: 16, padding: 16, alignItems: "center",
-    borderWidth: 1, borderColor: "#C8E6C9",
+    borderWidth: 1, borderColor: C.border,
   },
-  qaSuccessText: { fontSize: 13, color: "#2E7D32", textAlign: "center", fontWeight: "600", lineHeight: 20 },
+  qaSuccessText: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 13, color: C.brown, textAlign: "center", lineHeight: 20 },
   qaInputCard: {
     marginHorizontal: 16, marginBottom: 16, backgroundColor: C.card,
     borderRadius: 20, padding: 20, borderWidth: 1, borderColor: C.gold,
   },
-  qaInputLabel: { fontSize: 13, color: C.brownMid, fontWeight: "600", marginBottom: 8 },
+  qaInputLabel: { fontFamily: "Jost", fontWeight: "400", fontSize: 13, color: C.brownMid, marginBottom: 8 },
   qaInput: {
-    backgroundColor: C.surface, borderRadius: 12, padding: 14, fontSize: 14,
+    backgroundColor: C.surface, borderRadius: 12, padding: 14, fontFamily: "Jost-Light", fontWeight: "400", fontSize: 14,
     color: C.brown, borderWidth: 1, borderColor: C.border, marginBottom: 4,
   },
-  qaCharCount: { fontSize: 11, color: C.muted, textAlign: "right", marginBottom: 8 },
+  qaCharCount: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 11, color: C.muted, textAlign: "right", marginBottom: 8 },
   qaSendBtn: {
-    backgroundColor: C.gold, borderRadius: 14, paddingVertical: 14,
+    backgroundColor: C.gold, borderRadius: 99, paddingVertical: 14,
     alignItems: "center", marginTop: 4,
   },
-  qaSendBtnText: { color: "#FFF", fontWeight: "700", fontSize: 15 },
+  qaSendBtnText: { color: "#F4E6E2", fontFamily: "Jost", fontWeight: "400", fontSize: 15 },
   qaCard: {
     marginHorizontal: 16, marginBottom: 12, backgroundColor: C.card,
     borderRadius: 16, padding: 16, borderWidth: 1, borderColor: C.border,
@@ -1495,9 +1124,9 @@ const s = StyleSheet.create({
     width: 36, height: 36, borderRadius: 18, backgroundColor: C.goldLight,
     alignItems: "center", justifyContent: "center",
   },
-  qaFrageVon: { fontSize: 14, fontWeight: "700", color: C.brown },
-  qaFrageDatum: { fontSize: 11, color: C.muted },
-  qaFrageText: { fontSize: 14, color: C.brownMid, lineHeight: 21 },
+  qaFrageVon: { fontFamily: "Jost", fontWeight: "400", fontSize: 14, color: C.brown },
+  qaFrageDatum: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 11, color: C.muted },
+  qaFrageText: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 14, color: C.brownMid, lineHeight: 21 },
   qaAntwortBox: {
     marginTop: 12, backgroundColor: C.roseLight, borderRadius: 14,
     padding: 14, borderLeftWidth: 3, borderLeftColor: C.rose,
@@ -1507,24 +1136,24 @@ const s = StyleSheet.create({
     width: 28, height: 28, borderRadius: 14, backgroundColor: C.rose,
     alignItems: "center", justifyContent: "center",
   },
-  qaAntwortVon: { fontSize: 13, fontWeight: "700", color: C.brown },
-  qaAntwortDatum: { fontSize: 11, color: C.muted, marginLeft: "auto" },
-  qaAntwortText: { fontSize: 13, color: C.brownMid, lineHeight: 20 },
+  qaAntwortVon: { fontFamily: "Jost", fontWeight: "400", fontSize: 13, color: C.brown },
+  qaAntwortDatum: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 11, color: C.muted, marginLeft: "auto" },
+  qaAntwortText: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 13, color: C.brownMid, lineHeight: 20 },
 
   // Neuer Beitrag
   newPostSection: { marginTop: 4 },
   newPostToggle: {
-    backgroundColor: C.rose, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 8,
+    backgroundColor: C.rose, borderRadius: 99, paddingHorizontal: 14, paddingVertical: 8,
     marginRight: 16,
   },
-  newPostToggleText: { color: "#FFF", fontSize: 13, fontWeight: "700" },
+  newPostToggleText: { color: C.bg, fontFamily: "Jost", fontWeight: "400", fontSize: 13, },
   newPostCard: {
     marginHorizontal: 16, marginBottom: 16, backgroundColor: C.card,
     borderRadius: 20, padding: 20, borderWidth: 1, borderColor: C.rose,
   },
-  newPostLabel: { fontSize: 13, color: C.brownMid, fontWeight: "600", marginBottom: 6, marginTop: 4 },
+  newPostLabel: { fontFamily: "Jost", fontWeight: "400", fontSize: 13, color: C.brownMid, marginBottom: 6, marginTop: 4 },
   newPostInput: {
-    backgroundColor: C.surface, borderRadius: 12, padding: 14, fontSize: 14,
+    backgroundColor: C.surface, borderRadius: 12, padding: 14, fontFamily: "Jost-Light", fontWeight: "400", fontSize: 14,
     color: C.brown, borderWidth: 1, borderColor: C.border, marginBottom: 8,
   },
   emojiBtn: {
@@ -1533,15 +1162,15 @@ const s = StyleSheet.create({
   },
   emojiBtnActive: { borderColor: C.rose, backgroundColor: C.roseLight },
   newPostSubmit: {
-    backgroundColor: C.rose, borderRadius: 14, paddingVertical: 14,
+    backgroundColor: C.rose, borderRadius: 99, paddingVertical: 14,
     alignItems: "center", marginTop: 8,
   },
-  newPostSubmitText: { color: "#FFF", fontWeight: "700", fontSize: 15 },
+  newPostSubmitText: { color: C.bg, fontFamily: "Jost", fontWeight: "400", fontSize: 15 },
   deleteBtn: {
-    width: 32, height: 32, borderRadius: 16, backgroundColor: "#F5EEE8",
+    width: 32, height: 32, borderRadius: 16, backgroundColor: C.surface,
     alignItems: "center", justifyContent: "center", marginLeft: 8,
   },
-  deleteBtnText: { fontSize: 14, color: "#C87C82", fontWeight: "700" },
+  deleteBtnText: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 14, color: "#F4E6E2", },
 
   // E-Mail-Einwilligung
   consentSection: { marginTop: 8 },
@@ -1550,22 +1179,22 @@ const s = StyleSheet.create({
     padding: 16, borderWidth: 1, borderColor: C.border,
     flexDirection: "row", alignItems: "center",
   },
-  consentTitle: { fontSize: 14, fontWeight: "700", color: C.brown, marginBottom: 4 },
-  consentDesc: { fontSize: 12, color: C.muted, lineHeight: 18 },
+  consentTitle: { fontFamily: "CormorantGaramond", fontWeight: "400", fontSize: 23, color: C.brown, marginBottom: 4 },
+  consentDesc: { fontFamily: "Jost-Light", fontWeight: "400", fontSize: 12, color: C.muted, lineHeight: 18 },
   consentHint: {
-    fontSize: 12, color: C.muted, fontStyle: "italic",
+    fontFamily: "Jost-Light", fontWeight: "400", fontSize: 12, color: C.muted, fontStyle: "italic",
     marginHorizontal: 16, marginTop: 8, lineHeight: 18,
   },
   toggleTrack: {
     width: 52, height: 30, borderRadius: 15,
-    backgroundColor: "#E0D6CE", justifyContent: "center",
+    backgroundColor: C.border, justifyContent: "center",
     paddingHorizontal: 3,
   },
   toggleTrackActive: { backgroundColor: C.rose },
   toggleThumb: {
     width: 24, height: 24, borderRadius: 12,
-    backgroundColor: "#FFF",
-    shadowColor: "#000", shadowOpacity: 0.15, shadowRadius: 3,
+    backgroundColor: C.brown,
+    shadowColor: C.bg, shadowOpacity: 0.15, shadowRadius: 3,
     shadowOffset: { width: 0, height: 1 }, elevation: 3,
   },
   toggleThumbActive: { alignSelf: "flex-end" as const },

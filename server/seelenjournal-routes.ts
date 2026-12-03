@@ -3,74 +3,52 @@
  * Separates JWT-System, unabhängig von Community-Login
  */
 import { Router, Request, Response, NextFunction } from "express";
-import { createHash, randomBytes } from "crypto";
+import { issueJournalSession, verifyJournalSession, revokeJournalSession, revokeClientJournalSessions, requestRateLimit, verifyJournalPassword, validPassword, redactJournalClient, issueAttachmentTicket, verifyAttachmentTicket } from "./security-rest-auth";
+import { fetchApprovedAttachment } from "./security-rest-fetch";
 import { storagePut } from "./storage";
 
 async function uploadFile(fileKey: string, buffer: Buffer, mimetype: string): Promise<string> {
   // Upload zum eingebauten S3-Speicher (keine extra Konfiguration nötig)
   try {
     const { url } = await storagePut(fileKey, buffer, mimetype);
-    console.log(`[Seelenjournal] S3 Upload erfolgreich: ${fileKey} → ${url}`);
     return url;
   } catch (err: any) {
-    console.error(`[Seelenjournal] S3 Upload Fehler:`, err.message);
-    throw new Error(`Datei-Upload fehlgeschlagen: ${err.message}`);
+    throw new Error("Datei-Upload fehlgeschlagen");
   }
 }
 import multer from "multer";
 import * as sjDb from "./seelenjournal-db";
 import { sendSeelenjournalMessageNotification, sendSeelenjournalEntryNotification } from "./email";
-import { getAllActivePushTokens } from "./db";
 
 const router = Router();
 
-// ── JWT-Hilfsfunktionen (einfaches HMAC-basiertes Token) ──
-
-const SJ_SECRET = process.env.SEELENJOURNAL_JWT_SECRET || "seelenjournal-default-secret-change-me";
-const SJ_ADMIN_EMAIL = process.env.SEELENJOURNAL_ADMIN_EMAIL || "lara@die-seelenplanerin.de";
-const SJ_ADMIN_PASSWORD = process.env.SEELENJOURNAL_ADMIN_PASSWORD || "SeelenAdmin2026!";
-
-function createToken(payload: Record<string, any>, expiresInHours = 720): string {
-  const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
-  const now = Math.floor(Date.now() / 1000);
-  const body = Buffer.from(JSON.stringify({ ...payload, iat: now, exp: now + expiresInHours * 3600 })).toString("base64url");
-  const signature = createHash("sha256").update(`${header}.${body}.${SJ_SECRET}`).digest("base64url");
-  return `${header}.${body}.${signature}`;
+router.use((_req, res, next) => { res.setHeader("Cache-Control", "private, no-store"); res.setHeader("X-Content-Type-Options", "nosniff"); res.setHeader("Referrer-Policy", "no-referrer"); next(); });
+function bearer(req: Request): string { return req.headers.authorization?.replace(/^Bearer\s+/i, "") || ""; }
+async function activeClient(clientId: number): Promise<boolean> {
+  const client = await sjDb.getJournalClientById(clientId);
+  return !!client && Number(client.isActive) === 1;
 }
-
-function verifyToken(token: string): Record<string, any> | null {
+async function authClient(req: Request, res: Response, next: NextFunction) {
+  const claims = verifyJournalSession(bearer(req));
+  if (!claims || claims.role !== "client" || !claims.clientId) { res.status(401).json({ error: "Nicht autorisiert" }); return; }
   try {
-    const parts = token.split(".");
-    if (parts.length !== 3) return null;
-    const [header, body, signature] = parts;
-    const expectedSig = createHash("sha256").update(`${header}.${body}.${SJ_SECRET}`).digest("base64url");
-    if (signature !== expectedSig) return null;
-    const payload = JSON.parse(Buffer.from(body, "base64url").toString());
-    if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) return null;
-    return payload;
-  } catch {
-    return null;
-  }
+    if (!await activeClient(claims.clientId)) { res.status(401).json({ error: "Zugang nicht verfügbar" }); return; }
+    (req as any).sjClientId = claims.clientId;
+    next();
+  } catch { res.status(503).json({ error: "Zugang kann nicht geprüft werden" }); }
 }
-
-// ── Middleware ──
-
-function authClient(req: Request, res: Response, next: NextFunction) {
-  const auth = req.headers.authorization;
-  if (!auth?.startsWith("Bearer ")) { res.status(401).json({ error: "Nicht autorisiert" }); return; }
-  const payload = verifyToken(auth.slice(7));
-  if (!payload || payload.role !== "client") { res.status(401).json({ error: "Ungültiges Token" }); return; }
-  (req as any).sjClientId = payload.clientId;
-  next();
-}
-
 function authAdmin(req: Request, res: Response, next: NextFunction) {
-  const auth = req.headers.authorization;
-  if (!auth?.startsWith("Bearer ")) { res.status(401).json({ error: "Nicht autorisiert" }); return; }
-  const payload = verifyToken(auth.slice(7));
-  if (!payload || payload.role !== "admin") { res.status(401).json({ error: "Kein Admin-Zugang" }); return; }
+  const claims = verifyJournalSession(bearer(req));
+  if (!claims || claims.role !== "admin") { res.status(401).json({ error: "Admin-Anmeldung erforderlich" }); return; }
   next();
 }
+function attachmentResponse(req: Request, attachment: any) {
+  const ticket = issueAttachmentTicket(bearer(req), Number(attachment.id));
+  return { id: attachment.id, entryId: attachment.entryId, filename: attachment.filename, type: attachment.type, url: `/api/seelenjournal/download/${attachment.id}?ticket=${ticket}` };
+}
+router.post("/logout", (req, res) => { revokeJournalSession(bearer(req)); res.json({ success: true }); });
+router.post("/admin/logout", authAdmin, (req, res) => { revokeJournalSession(bearer(req)); res.json({ success: true }); });
+const loginThrottle = requestRateLimit(10);
 
 // File upload (max 10 MB)
 const upload = multer({ limits: { fileSize: 10 * 1024 * 1024 } });
@@ -80,18 +58,17 @@ const upload = multer({ limits: { fileSize: 10 * 1024 * 1024 } });
 // ══════════════════════════════════════════════════════════════
 
 // Login
-router.post("/login", async (req: Request, res: Response) => {
+router.post("/login", loginThrottle, async (req: Request, res: Response) => {
   try {
     const { email, password } = req.body;
-    if (!email || !password) { res.status(400).json({ error: "E-Mail und Passwort erforderlich" }); return; }
+    if (typeof email !== "string" || email.length > 320 || typeof password !== "string" || password.length > 256) { res.status(400).json({ error: "E-Mail und Passwort erforderlich" }); return; }
     const client = await sjDb.getJournalClientByEmail(email);
-    if (!client) { res.status(401).json({ error: "Kein Zugang gefunden. Bitte wende dich an die Seelenplanerin." }); return; }
-    if (Number(client.isActive) !== 1) { res.status(401).json({ error: "Zugang deaktiviert." }); return; }
-    if (client.password !== password) { res.status(401).json({ error: "Falsches Passwort." }); return; }
-    const token = createToken({ role: "client", clientId: client.id, email: client.email });
+    const valid = await verifyJournalPassword(password, client?.password);
+    if (!client || Number(client.isActive) !== 1 || !valid) { res.status(401).json({ error: "Anmeldung nicht möglich. Bitte Zugang prüfen oder die Seelenplanerin kontaktieren." }); return; }
+    const token = issueJournalSession("client", Number(client.id));
     res.json({ success: true, token, client: { id: client.id, name: client.name, email: client.email } });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Anfrage fehlgeschlagen" });
   }
 });
 
@@ -102,7 +79,7 @@ router.get("/me", authClient, async (req: Request, res: Response) => {
     if (!client) { res.status(404).json({ error: "Nicht gefunden" }); return; }
     res.json({ id: client.id, name: client.name, email: client.email, readingDate: client.readingDate });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Anfrage fehlgeschlagen" });
   }
 });
 
@@ -113,11 +90,11 @@ router.get("/entries", authClient, async (req: Request, res: Response) => {
     // Für jeden Eintrag die Anhänge laden
     const entriesWithAttachments = await Promise.all(entries.map(async (entry: any) => {
       const attachments = await sjDb.getEntryAttachments(entry.id);
-      return { ...entry, attachments };
+      return { ...entry, attachments: attachments.map((item: any) => attachmentResponse(req, item)) };
     }));
     res.json(entriesWithAttachments);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Anfrage fehlgeschlagen" });
   }
 });
 
@@ -125,13 +102,13 @@ router.get("/entries", authClient, async (req: Request, res: Response) => {
 router.get("/entries/:id", authClient, async (req: Request, res: Response) => {
   try {
     const entry = await sjDb.getEntryById(parseInt(req.params.id));
-    if (!entry || entry.clientId !== (req as any).sjClientId || entry.isPublished !== 1) {
+    if (!entry || Number(entry.clientId) !== (req as any).sjClientId || Number(entry.isPublished) !== 1) {
       res.status(404).json({ error: "Eintrag nicht gefunden" }); return;
     }
     const attachments = await sjDb.getEntryAttachments(entry.id);
-    res.json({ ...entry, attachments });
+    res.json({ ...entry, attachments: attachments.map((item: any) => attachmentResponse(req, item)) });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Anfrage fehlgeschlagen" });
   }
 });
 
@@ -140,11 +117,9 @@ router.get("/messages", authClient, async (req: Request, res: Response) => {
   try {
     const clientId = (req as any).sjClientId;
     const messages = await sjDb.getClientMessages(clientId);
-    // Nachrichten von Admin als gelesen markieren
-    await sjDb.markMessagesAsRead(clientId, 1);
     res.json(messages);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Anfrage fehlgeschlagen" });
   }
 });
 
@@ -152,53 +127,18 @@ router.get("/messages", authClient, async (req: Request, res: Response) => {
 router.post("/messages", authClient, async (req: Request, res: Response) => {
   try {
     const { content } = req.body;
-    if (!content?.trim()) { res.status(400).json({ error: "Nachricht darf nicht leer sein" }); return; }
+    if (typeof content !== "string" || !content.trim() || content.length > 20000) { res.status(400).json({ error: "Nachricht darf nicht leer sein" }); return; }
     const id = await sjDb.createMessage({
       clientId: (req as any).sjClientId,
       content: content.trim(),
       fromAdmin: 0,
     });
 
-    // Push-Benachrichtigung an Admin/Lara senden
-    try {
-      const client = await sjDb.getJournalClientById((req as any).sjClientId);
-      const clientName = client?.name || "Eine Klientin";
-      const preview = content.trim().length > 80 ? content.trim().substring(0, 80) + "…" : content.trim();
-      
-      // Alle registrierten Push-Tokens benachrichtigen (Admin bekommt Push)
-      const tokens = await getAllActivePushTokens();
-      if (tokens.length > 0) {
-        const pushMessages = tokens.map((t: any) => ({
-          to: t.token,
-          sound: "default" as const,
-          title: `💌 Neue Nachricht von ${clientName}`,
-          body: preview,
-          data: { type: "seelenjournal_message", clientId: (req as any).sjClientId },
-        }));
-
-        // In Chunks von 100 senden
-        for (let i = 0; i < pushMessages.length; i += 100) {
-          const chunk = pushMessages.slice(i, i + 100);
-          fetch("https://exp.host/--/api/v2/push/send", {
-            method: "POST",
-            headers: {
-              "Accept": "application/json",
-              "Accept-encoding": "gzip, deflate",
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify(chunk),
-          }).catch(e => console.error("[Seelenjournal] Push-Fehler:", e));
-        }
-        console.log(`[Seelenjournal] Push-Benachrichtigung gesendet: Neue Nachricht von ${clientName} an ${tokens.length} Geräte`);
-      }
-    } catch (pushErr) {
-      console.error("[Seelenjournal] Push-Benachrichtigung Fehler:", pushErr);
-      // Nicht blockierend – Nachricht wurde trotzdem gespeichert
-    }
+    // Never broadcast private journal messages or client names to all registered devices.
 
     res.json({ success: true, id });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Anfrage fehlgeschlagen" });
   }
 });
 
@@ -208,7 +148,7 @@ router.get("/unread-count", authClient, async (req: Request, res: Response) => {
     const count = await sjDb.getUnreadMessageCount((req as any).sjClientId, 1);
     res.json({ count });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Anfrage fehlgeschlagen" });
   }
 });
 
@@ -217,17 +157,21 @@ router.get("/unread-count", authClient, async (req: Request, res: Response) => {
 // ══════════════════════════════════════════════════════════════
 
 // Admin-Login
-router.post("/admin/login", async (req: Request, res: Response) => {
+router.post("/admin/login", loginThrottle, async (req: Request, res: Response) => {
   try {
     const { email, password } = req.body;
-    if (email === SJ_ADMIN_EMAIL && password === SJ_ADMIN_PASSWORD) {
-      const token = createToken({ role: "admin", email });
+    const configuredEmail = process.env.SEELENJOURNAL_ADMIN_EMAIL;
+    const configuredHash = process.env.SEELENJOURNAL_ADMIN_PASSWORD_HASH;
+    if (!configuredEmail || !configuredHash) { res.status(503).json({ error: "Sichere Journal-Adminanmeldung muss eingerichtet werden" }); return; }
+    const valid = await verifyJournalPassword(password, configuredHash);
+    if (typeof email === "string" && email.toLowerCase().trim() === configuredEmail.toLowerCase().trim() && valid) {
+      const token = issueJournalSession("admin");
       res.json({ success: true, token });
     } else {
       res.status(401).json({ error: "Ungültige Admin-Zugangsdaten" });
     }
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Anfrage fehlgeschlagen" });
   }
 });
 
@@ -237,12 +181,12 @@ router.get("/admin/clients", authAdmin, async (_req: Request, res: Response) => 
     const clients = await sjDb.getAllJournalClients();
     const unreadMap = await sjDb.getClientsWithUnreadMessages();
     const clientsWithUnread = clients.map((c: any) => ({
-      ...c,
+      ...redactJournalClient(c),
       unreadMessages: Number(unreadMap.find((u: any) => u.clientId === c.id)?.count || 0),
     }));
     res.json(clientsWithUnread);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Anfrage fehlgeschlagen" });
   }
 });
 
@@ -250,8 +194,7 @@ router.get("/admin/clients", authAdmin, async (_req: Request, res: Response) => 
 router.post("/admin/clients", authAdmin, async (req: Request, res: Response) => {
   try {
     const { email, password, name, readingDate, internalNote } = req.body;
-    console.log(`[Seelenjournal] POST /admin/clients - email: ${email}, name: ${name}`);
-    if (!email || !password || !name) {
+    if (typeof email !== "string" || !/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(email) || email.length > 320 || !validPassword(password) || typeof name !== "string" || !name || name.length > 255) {
       res.status(400).json({ error: "E-Mail, Passwort und Name sind erforderlich" }); return;
     }
     const existing = await sjDb.getJournalClientByEmail(email);
@@ -268,11 +211,9 @@ router.post("/admin/clients", authAdmin, async (req: Request, res: Response) => 
       }),
       timeoutPromise,
     ]);
-    console.log(`[Seelenjournal] Klientin erstellt: id=${id}, email=${email}`);
     res.json({ success: true, id });
   } catch (err: any) {
-    console.error(`[Seelenjournal] POST /admin/clients Fehler:`, err.message || err);
-    res.status(500).json({ error: err.message || "Unbekannter Fehler" });
+    res.status(500).json({ error: "Anfrage fehlgeschlagen" });
   }
 });
 
@@ -282,15 +223,16 @@ router.put("/admin/clients/:id", authAdmin, async (req: Request, res: Response) 
     const id = parseInt(req.params.id);
     const { name, password, readingDate, internalNote, isActive } = req.body;
     const updateData: any = {};
-    if (name !== undefined) updateData.name = name;
-    if (password !== undefined) updateData.password = password;
+    if (name !== undefined) { if (typeof name !== "string" || !name || name.length > 255) { res.status(400).json({ error: "Ungültiger Name" }); return; } updateData.name = name; }
+    if (password !== undefined) { if (!validPassword(password)) { res.status(400).json({ error: "Passwort muss 12 bis 255 Zeichen lang sein" }); return; } updateData.password = password; }
     if (readingDate !== undefined) updateData.readingDate = readingDate ? new Date(readingDate) : null;
     if (internalNote !== undefined) updateData.internalNote = internalNote;
-    if (isActive !== undefined) updateData.isActive = isActive;
+    if (isActive !== undefined) { if (![0, 1].includes(isActive)) { res.status(400).json({ error: "Ungültiger Status" }); return; } updateData.isActive = isActive; }
     await sjDb.updateJournalClient(id, updateData);
+    if (password !== undefined || isActive === 0) revokeClientJournalSessions(id);
     res.json({ success: true });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Anfrage fehlgeschlagen" });
   }
 });
 
@@ -300,7 +242,7 @@ router.delete("/admin/clients/:id", authAdmin, async (req: Request, res: Respons
     await sjDb.deleteJournalClient(parseInt(req.params.id));
     res.json({ success: true });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Anfrage fehlgeschlagen" });
   }
 });
 
@@ -310,11 +252,11 @@ router.get("/admin/clients/:id/entries", authAdmin, async (req: Request, res: Re
     const entries = await sjDb.getClientEntries(parseInt(req.params.id), false);
     const entriesWithAttachments = await Promise.all(entries.map(async (entry: any) => {
       const attachments = await sjDb.getEntryAttachments(entry.id);
-      return { ...entry, attachments };
+      return { ...entry, attachments: attachments.map((item: any) => attachmentResponse(req, item)) };
     }));
     res.json(entriesWithAttachments);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Anfrage fehlgeschlagen" });
   }
 });
 
@@ -323,7 +265,7 @@ router.post("/admin/clients/:id/entries", authAdmin, async (req: Request, res: R
   try {
     const clientId = parseInt(req.params.id);
     const { title, content, category, date, isPublished } = req.body;
-    if (!title?.trim()) { res.status(400).json({ error: "Titel erforderlich" }); return; }
+    if (typeof title !== "string" || !title.trim() || title.length > 500) { res.status(400).json({ error: "Titel erforderlich" }); return; }
     const id = await sjDb.createEntry({
       clientId, title, content: content || null,
       category: category || null,
@@ -346,7 +288,7 @@ router.post("/admin/clients/:id/entries", authAdmin, async (req: Request, res: R
 
     res.json({ success: true, id });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Anfrage fehlgeschlagen" });
   }
 });
 
@@ -363,16 +305,13 @@ router.put("/admin/entries/:entryId", authAdmin, async (req: Request, res: Respo
     if (date !== undefined) updateData.date = new Date(date);
     if (isPublished !== undefined) updateData.isPublished = isPublished;
     
-    console.log(`[Seelenjournal] PUT /admin/entries/${entryId} - updateData:`, JSON.stringify(updateData));
     await sjDb.updateEntry(entryId, updateData);
 
     // E-Mail-Benachrichtigung wenn Eintrag veröffentlicht wird
     if (Number(isPublished) === 1) {
-      console.log(`[Seelenjournal] Eintrag ${entryId} wird veröffentlicht - E-Mail wird gesendet...`);
       const entry = await sjDb.getEntryById(entryId);
       if (entry) {
         const client = await sjDb.getJournalClientById(entry.clientId);
-        console.log(`[Seelenjournal] Client gefunden: ${client?.name} (${client?.email})`);
         if (client?.email) {
           try {
             const emailResult = await sendSeelenjournalEntryNotification({
@@ -381,22 +320,17 @@ router.put("/admin/entries/:entryId", authAdmin, async (req: Request, res: Respo
               entryTitle: entry.title,
               entryCategory: entry.category || undefined,
             });
-            console.log(`[Seelenjournal] E-Mail-Ergebnis:`, JSON.stringify(emailResult));
           } catch (emailErr) {
-            console.error("[Seelenjournal] Eintrag-E-Mail Fehler:", emailErr);
           }
         } else {
-          console.log(`[Seelenjournal] Keine E-Mail-Adresse für Client ${entry.clientId}`);
         }
       } else {
-        console.log(`[Seelenjournal] Eintrag ${entryId} nicht in DB gefunden nach Update`);
       }
     }
 
-    console.log(`[Seelenjournal] PUT /admin/entries/${entryId} - Erfolg`);
     res.json({ success: true });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Anfrage fehlgeschlagen" });
   }
 });
 
@@ -406,7 +340,7 @@ router.delete("/admin/entries/:entryId", authAdmin, async (req: Request, res: Re
     await sjDb.deleteEntry(parseInt(req.params.entryId));
     res.json({ success: true });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Anfrage fehlgeschlagen" });
   }
 });
 
@@ -419,6 +353,7 @@ router.post("/admin/upload", authAdmin, upload.array("file", 20), async (req: Re
       res.status(400).json({ error: "Mindestens eine Datei und entryId erforderlich" }); return;
     }
 
+    if (!await sjDb.getEntryById(entryId)) { res.status(404).json({ error: "Eintrag nicht gefunden" }); return; }
     const allowedTypes = ["application/pdf", "image/jpeg", "image/png", "image/webp"];
     const results: any[] = [];
     const errors: string[] = [];
@@ -442,43 +377,43 @@ router.post("/admin/upload", authAdmin, upload.array("file", 20), async (req: Re
         const attachmentId = await sjDb.createAttachment({
           entryId, filename: file.originalname || safeName, url: fileUrl, type,
         });
-        results.push({ id: attachmentId, url: fileUrl, type, filename: file.originalname });
+        results.push(attachmentResponse(req, { id: attachmentId, entryId, type, filename: file.originalname }));
       } catch (fileErr: any) {
-        errors.push(`${file.originalname}: ${fileErr.message}`);
+        errors.push("Datei-Upload fehlgeschlagen");
       }
     }
 
     res.json({ success: true, uploaded: results.length, total: files.length, files: results, errors });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Anfrage fehlgeschlagen" });
   }
 });
 
-// Download-Proxy: Cloudinary-Dateien mit korrektem Content-Type ausliefern
+// Every download verifies the current session, publication and ownership before any upstream request.
 router.get("/download/:id", async (req: Request, res: Response) => {
   try {
-    const attachment = await sjDb.getAttachmentById(parseInt(req.params.id));
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0) { res.status(404).json({ error: "Anhang nicht gefunden" }); return; }
+    const claims = verifyJournalSession(bearer(req)) || verifyAttachmentTicket(req.query.ticket, id);
+    if (!claims) { res.status(401).json({ error: "Anmeldung erforderlich" }); return; }
+    const attachment = await sjDb.getAttachmentById(id);
     if (!attachment) { res.status(404).json({ error: "Anhang nicht gefunden" }); return; }
-
-    // Content-Type basierend auf Dateityp setzen
-    const mimeTypes: Record<string, string> = {
-      pdf: "application/pdf",
-      image: "image/jpeg",
-    };
-    const contentType = mimeTypes[attachment.type] || "application/octet-stream";
-    
-    // Datei von Cloudinary holen
-    const response = await fetch(attachment.url);
-    if (!response.ok) { res.status(502).json({ error: "Datei konnte nicht geladen werden" }); return; }
-
-    const buffer = Buffer.from(await response.arrayBuffer());
-    res.setHeader("Content-Type", contentType);
-    res.setHeader("Content-Disposition", `inline; filename="${attachment.filename}"`);
+    const entry = await sjDb.getEntryById(Number(attachment.entryId));
+    if (!entry || (claims.role !== "admin" && (Number(entry.clientId) !== claims.clientId || Number(entry.isPublished) !== 1 || !await activeClient(claims.clientId!)))) { res.status(404).json({ error: "Anhang nicht gefunden" }); return; }
+    const buffer = await fetchApprovedAttachment(attachment.url);
+    res.setHeader("Content-Type", attachment.type === "pdf" ? "application/pdf" : "image/jpeg");
+    res.setHeader("Content-Disposition", `inline; filename="${String(attachment.filename).replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 180)}"`);
     res.setHeader("Content-Length", buffer.length.toString());
     res.send(buffer);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
-  }
+  } catch { res.status(502).json({ error: "Datei konnte nicht sicher geladen werden" }); }
+});
+router.post("/messages/read", authClient, async (req, res) => {
+  try { await sjDb.markMessagesAsRead((req as any).sjClientId, 1); res.json({ success: true }); }
+  catch { res.status(500).json({ error: "Anfrage fehlgeschlagen" }); }
+});
+router.post("/admin/clients/:id/messages/read", authAdmin, async (req, res) => {
+  try { await sjDb.markMessagesAsRead(Number(req.params.id), 0); res.json({ success: true }); }
+  catch { res.status(500).json({ error: "Anfrage fehlgeschlagen" }); }
 });
 
 // Anhang löschen
@@ -487,7 +422,7 @@ router.delete("/admin/attachments/:id", authAdmin, async (req: Request, res: Res
     await sjDb.deleteAttachment(parseInt(req.params.id));
     res.json({ success: true });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Anfrage fehlgeschlagen" });
   }
 });
 
@@ -496,11 +431,9 @@ router.get("/admin/clients/:id/messages", authAdmin, async (req: Request, res: R
   try {
     const clientId = parseInt(req.params.id);
     const messages = await sjDb.getClientMessages(clientId);
-    // Nachrichten von Klientin als gelesen markieren
-    await sjDb.markMessagesAsRead(clientId, 0);
     res.json(messages);
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Anfrage fehlgeschlagen" });
   }
 });
 
@@ -509,7 +442,7 @@ router.post("/admin/clients/:id/messages", authAdmin, async (req: Request, res: 
   try {
     const clientId = parseInt(req.params.id);
     const { content } = req.body;
-    if (!content?.trim()) { res.status(400).json({ error: "Nachricht darf nicht leer sein" }); return; }
+    if (typeof content !== "string" || !content.trim() || content.length > 20000) { res.status(400).json({ error: "Nachricht darf nicht leer sein" }); return; }
     const id = await sjDb.createMessage({
       clientId, content: content.trim(), fromAdmin: 1,
     });
@@ -526,7 +459,7 @@ router.post("/admin/clients/:id/messages", authAdmin, async (req: Request, res: 
 
     res.json({ success: true, id });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Anfrage fehlgeschlagen" });
   }
 });
 

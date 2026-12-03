@@ -5,6 +5,7 @@
 import { eq, desc, and, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import mysql from "mysql2/promise";
+import { hashJournalPassword } from "./security-rest-auth";
 import {
   seelenjournalClients,
   seelenjournalEntries,
@@ -115,12 +116,12 @@ export async function createJournalClient(data: {
   email: string; password: string; name: string;
   readingDate?: Date | null; internalNote?: string | null;
 }) {
+  const passwordHash = await hashJournalPassword(data.password);
   return withRetry(async () => {
-    console.log(`[SJ-DB] createJournalClient: ${data.email}`);
     const db = getDb();
     const result = await db.insert(seelenjournalClients).values({
-      email: data.email.toLowerCase(),
-      password: data.password,
+      email: data.email.toLowerCase().trim(),
+      password: passwordHash,
       name: data.name,
       readingDate: data.readingDate || null,
       internalNote: data.internalNote || null,
@@ -135,9 +136,11 @@ export async function updateJournalClient(id: number, data: Partial<{
   name: string; password: string; readingDate: Date | null;
   internalNote: string | null; isActive: number;
 }>) {
+  const update = { ...data };
+  if (update.password !== undefined) update.password = await hashJournalPassword(update.password);
   return withRetry(async () => {
     const db = getDb();
-    await db.update(seelenjournalClients).set(data).where(eq(seelenjournalClients.id, id));
+    await db.update(seelenjournalClients).set(update).where(eq(seelenjournalClients.id, id));
   });
 }
 

@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Express, Request } from "express";
+import { requestRateLimit } from "./security-rest-auth";
 import { getContentDayNumber, getProgramDay, getProgramYear } from "../lib/raunaechte-program";
 import { getRaunaechteDay } from "../lib/raunaechte-data";
 import * as db from "./db";
@@ -13,7 +14,7 @@ export function berlinNow(now = new Date()): Date {
 interface JournalClaims { codeId: number; year: number; scope: "handoff" | "journal"; exp: number; browserId?: string; nonce: string }
 function signingKey(): string {
   const secret = process.env.JWT_SECRET;
-  if (!secret || secret.length < 16) throw new Error("Zugangsdienst ist nicht eingerichtet.");
+  if (!secret || secret.length < 32) throw new Error("Zugangsdienst ist nicht eingerichtet.");
   return createHmac("sha256", secret).update("rauhnaechte-journal-v1").digest("hex");
 }
 export function signJournalToken(claims: Omit<JournalClaims, "nonce">): string {
@@ -23,11 +24,11 @@ export function signJournalToken(claims: Omit<JournalClaims, "nonce">): string {
 export function verifyJournalToken(token: string, scope: JournalClaims["scope"], now = Date.now()): JournalClaims | null {
   try {
     const [body, signature, extra] = token.split(".");
-    if (!body || !signature || extra) return null;
+    if (!body || !signature || extra || token.length > 4096) return null;
     const actual = Buffer.from(signature, "base64url"), expected = createHmac("sha256", signingKey()).update(body).digest();
     if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
     const data = JSON.parse(Buffer.from(body, "base64url").toString()) as JournalClaims;
-    if (data.scope !== scope || !Number.isInteger(data.codeId) || !Number.isInteger(data.year) || data.exp <= now || !data.nonce) return null;
+    if (data.scope !== scope || !Number.isSafeInteger(data.codeId) || data.codeId <= 0 || !Number.isInteger(data.year) || !Number.isFinite(data.exp) || data.exp <= now || data.exp > now + (scope === "handoff" ? 120_000 : 12 * 60 * 60_000) || typeof data.nonce !== "string" || !/^[a-f0-9]{32}$/.test(data.nonce) || (scope === "journal" && !validIdentity(data.browserId))) return null;
     return data;
   } catch { return null; }
 }
@@ -55,7 +56,7 @@ function tokenFor(codeId: number, year: number, browserId: string) {
 }
 
 export function registerRauhnaechteAccessRoutes(app: Express) {
-  app.use("/api/rauhnaechte", (_req, res, next) => { res.setHeader("Cache-Control", "no-store, private"); res.setHeader("X-Content-Type-Options", "nosniff"); next(); });
+  app.use("/api/rauhnaechte", requestRateLimit(120), (_req, res, next) => { res.setHeader("Cache-Control", "no-store, private"); res.setHeader("X-Content-Type-Options", "nosniff"); next(); });
   app.post("/api/rauhnaechte/access/check", async (req, res) => {
     try {
       const row = await requireAppAccess(req);
@@ -89,9 +90,10 @@ export function registerRauhnaechteAccessRoutes(app: Express) {
       if (typeof ticket === "string") {
         const claims = verifyJournalToken(ticket, "handoff");
         for (const [key, expires] of usedHandoffs) if (expires <= Date.now()) usedHandoffs.delete(key);
-        if (!claims || usedHandoffs.has(claims.nonce)) { res.status(403).json({ error: "Journal-Übergabe abgelaufen. Bitte erneut aus der App öffnen." }); return; }
+        if (!claims || claims.year !== getProgramYear(berlinNow()) || usedHandoffs.has(claims.nonce) || usedHandoffs.size >= 10000) { res.status(403).json({ error: "Journal-Übergabe abgelaufen. Bitte erneut aus der App öffnen." }); return; }
+        // Consume synchronously before awaiting the DB: concurrent replays must not bind twice.
+        usedHandoffs.set(claims.nonce, claims.exp);
         row = await db.bindRaunaechteJournal(claims.codeId, browserId);
-        if (row) usedHandoffs.set(claims.nonce, claims.exp);
       } else if (validCode(code)) {
         row = await db.bindRaunaechteJournalByCode(code.toUpperCase().trim(), browserId);
       }

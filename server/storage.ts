@@ -39,7 +39,9 @@ function ensureTrailingSlash(value: string): string {
 }
 
 function normalizeKey(relKey: string): string {
-  return relKey.replace(/^\/+/, "");
+  const key = relKey.replace(/^\/+/, "");
+  if (!key || key.length > 1024 || key.split("/").some(part => !part || part === "." || part === "..") || !/^[a-zA-Z0-9._/-]+$/.test(key)) throw new Error("Ungültiger Speicherschlüssel");
+  return key;
 }
 
 function toFormData(
@@ -76,10 +78,7 @@ export async function storagePut(
   });
 
   if (!response.ok) {
-    const message = await response.text().catch(() => response.statusText);
-    throw new Error(
-      `Storage upload failed (${response.status} ${response.statusText}): ${message}`,
-    );
+    throw new Error("Speicherupload fehlgeschlagen");
   }
   const url = (await response.json()).url;
   return { key, url };
@@ -102,16 +101,10 @@ export async function storageGetUploadUrl(
   relKey: string,
   contentType = "application/octet-stream",
 ): Promise<{ key: string; uploadUrl: string; headers: Record<string, string> }> {
-  const { baseUrl, apiKey } = getStorageConfig();
-  const key = normalizeKey(relKey);
-  const uploadUrl = buildUploadUrl(baseUrl, key);
-  return {
-    key,
-    uploadUrl: uploadUrl.toString(),
-    headers: {
-      ...buildAuthHeaders(apiKey) as Record<string, string>,
-    },
-  };
+  // The configured proxy supports server uploads, not delegated client credentials.
+  // Never return the Forge bearer/deployment key as a pretend presigned grant.
+  void relKey; void contentType;
+  throw new Error("Direktupload deaktiviert; authentifizierten Serverupload verwenden");
 }
 
 /**
@@ -124,8 +117,7 @@ export async function storagePutFromUrl(
   sourceUrl: string,
   contentType = "application/octet-stream",
 ): Promise<{ key: string; url: string }> {
-  const response = await fetch(sourceUrl);
-  if (!response.ok) throw new Error(`Failed to fetch source: ${response.status}`);
-  const buffer = Buffer.from(await response.arrayBuffer());
+  const { fetchApprovedAttachment } = await import("./security-rest-fetch");
+  const buffer = await fetchApprovedAttachment(sourceUrl);
   return storagePut(relKey, buffer, contentType);
 }
