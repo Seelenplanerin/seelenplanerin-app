@@ -7,15 +7,9 @@
 
 import { getAllActivePushTokens, createPushMessage, updatePushMessage, deactivatePushToken, checkIfPushSentToday } from "./db";
 import { sendWebPushToAll } from "./web-push";
+import { berlinMoonDateKey, getMoonRitual2027, moonPushHint, type MoonEvent } from "./moon-ritual-data";
 
 // ── Vollmond-Daten 2026 (UTC) mit Tierkreiszeichen ──
-
-interface MoonEvent {
-  date: string; // YYYY-MM-DD (Berlin-Zeit)
-  zodiac: string;
-  title: string;
-  body: string;
-}
 
 const VOLLMOND_RITUALE_2026: MoonEvent[] = [
   {
@@ -484,24 +478,24 @@ Lara 🤍`,
  */
 export async function sendMoonRitualPush(): Promise<void> {
   const now = new Date();
-  const berlinTime = new Date(now.toLocaleString("en-US", { timeZone: "Europe/Berlin" }));
-  const todayStr = `${berlinTime.getFullYear()}-${String(berlinTime.getMonth() + 1).padStart(2, "0")}-${String(berlinTime.getDate()).padStart(2, "0")}`;
+  const todayStr = berlinMoonDateKey(now);
 
   // Prüfe ob heute ein Vollmond-Ritual ansteht
   const vollmondRitual = VOLLMOND_RITUALE_2026.find(r => r.date === todayStr);
   const neumondRitual = NEUMOND_RITUALE_2026.find(r => r.date === todayStr);
+  const ritual2027 = getMoonRitual2027(todayStr);
 
-  const ritual = vollmondRitual || neumondRitual;
+  const ritual = vollmondRitual || neumondRitual || ritual2027;
   if (!ritual) {
     return; // Kein Mond-Event heute
   }
 
-  const type = vollmondRitual ? "vollmond" : "neumond";
+  const type = ritual2027?.phase ?? (vollmondRitual ? "vollmond" : "neumond");
   console.log(`[moon-ritual] Heute ist ${type === "vollmond" ? "Vollmond" : "Neumond"} im ${ritual.zodiac}! Sende Ritual...`);
 
   try {
     // Duplikat-Schutz
-    const keyword = vollmondRitual ? "Vollmond" : "Neumond";
+    const keyword = type === "vollmond" ? "Vollmond" : "Neumond";
     const alreadySent = await checkIfPushSentToday(keyword);
     if (alreadySent) {
       console.log(`[moon-ritual] ${keyword}-Ritual wurde heute bereits gesendet. Überspringe.`);
@@ -515,9 +509,7 @@ export async function sendMoonRitualPush(): Promise<void> {
     }
 
     // Kurzer Hinweis statt volles Ritual in der Push-Nachricht
-    const pushHint = type === "vollmond"
-      ? `Heute ist Vollmond im ${ritual.zodiac} \u{1F315} \u2013 Dein Ritual wartet in der App auf dich. Schau unter Rituale nach!`
-      : `Heute ist Neumond im ${ritual.zodiac} \u{1F311} \u2013 Dein Ritual wartet in der App auf dich. Schau unter Rituale nach!`;
+    const pushHint = moonPushHint(type);
 
     // Web-Push senden (kurzer Hinweis)
     sendWebPushToAll({ title: ritual.title, body: pushHint, data: { type: `moon-${type}`, zodiac: ritual.zodiac } })
