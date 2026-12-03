@@ -22,6 +22,7 @@ import { registerRauhnaechteAccessRoutes } from "../rauhnaechte-access";
 import { registerRauhAdminAuth } from "../rauhnaechte-admin-auth";
 import { registerPrivateAudioRoutes } from "../private-audio";
 import { restCors, restSecurityGate } from "../security-rest-policy";
+import { isWebAssetPath, webRoutePolicy } from "../web-route-policy";
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise((resolve) => {
@@ -67,6 +68,7 @@ export function createRestApp() {
 
   app.disable("x-powered-by");
   app.use(restCors);
+  app.use(webRoutePolicy);
   if (previewOnly) {
     app.use("/api", (req, res, next) => {
       const procedures = req.path.startsWith("/trpc/") ? req.path.slice(6).split(",") : [];
@@ -375,6 +377,7 @@ export function createRestApp() {
       }
       
       // 3. Fallback to index.html for SPA routing
+      if (isWebAssetPath(req.path)) { res.sendStatus(404); return; }
       res.sendFile(path.join(webDistPath, "index.html"));
     });
   }

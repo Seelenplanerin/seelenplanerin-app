@@ -5427,6 +5427,106 @@ function restrictJournalDays(template, currentDay) {
   return html;
 }
 
+// shared/route-policy.json
+var route_policy_default = {
+  home: "/",
+  allowedExact: [
+    "/",
+    "/seelenplan",
+    "/lara",
+    "/ich",
+    "/mond",
+    "/rituale",
+    "/journal",
+    "/journal/write",
+    "/deine-karte",
+    "/meditation",
+    "/einzelsessions",
+    "/seelenakademie",
+    "/buchen",
+    "/community",
+    "/community-premium",
+    "/admin",
+    "/oauth/callback",
+    "/benachrichtigungen",
+    "/nachrichten",
+    "/impressum",
+    "/seelenjournal",
+    "/seelenjournal-admin",
+    "/seelenjournal-entry",
+    "/seelenjournal-kundin",
+    "/seelenjournal-login",
+    "/seelenjournal-messages"
+  ],
+  allowedDynamic: ["/angebot/[id]", "/ritual-original/[id]", "/rituale/[slug]", "/ritual-2027/[id]"],
+  hiddenRoots: [
+    "/runen",
+    "/runen-screen",
+    "/content",
+    "/entdecken",
+    "/favoriten",
+    "/aura",
+    "/musik",
+    "/seelenlegung",
+    "/shop",
+    "/heilstein-quiz",
+    "/kerzen-quiz",
+    "/mondtyp-quiz",
+    "/runen-quiz",
+    "/raunaechte",
+    "/raunaechte-tag",
+    "/onboarding",
+    "/dev"
+  ]
+};
+
+// lib/route-policy.ts
+var HOME_ROUTE = "/";
+function normalizeRoutePath(input) {
+  let pathname = input.split(/[?#]/, 1)[0];
+  try {
+    pathname = decodeURIComponent(pathname);
+  } catch {
+    return "/__invalid_route__";
+  }
+  if (!pathname.startsWith("/") || pathname.includes("\\") || pathname.includes("\0")) return "/__invalid_route__";
+  const segments = pathname.split("/").filter(Boolean).filter((segment) => !/^\([^/]+\)$/.test(segment));
+  if (segments.some((segment) => segment === "." || segment === "..")) return "/__invalid_route__";
+  pathname = "/" + segments.join("/");
+  pathname = pathname.replace(/\.html$/, "").replace(/\/index$/, "");
+  return pathname || "/";
+}
+function isAllowedRoute(input) {
+  const pathname = normalizeRoutePath(input);
+  if (route_policy_default.allowedExact.includes(pathname)) return true;
+  return route_policy_default.allowedDynamic.some((template) => {
+    const expected = template.split("/");
+    const actual = pathname.split("/");
+    return expected.length === actual.length && expected.every((segment, i) => /^\[[^/]+\]$/.test(segment) ? !!actual[i] : segment === actual[i]);
+  });
+}
+function isHiddenLegacyRoute(input) {
+  const pathname = normalizeRoutePath(input);
+  return route_policy_default.hiddenRoots.some((root) => pathname === root || pathname.startsWith(root + "/"));
+}
+function routeRedirect(input) {
+  return isAllowedRoute(input) ? null : HOME_ROUTE;
+}
+
+// server/web-route-policy.ts
+function isWebAssetPath(pathname) {
+  return !/\.html$/i.test(pathname) && (/^\/(?:assets|_expo)\//.test(pathname) || /\.(?:css|ico|jpe?g|js|json|map|mp3|m4a|mp4|aac|wav|ogg|png|svg|webp|woff2?|ttf|wasm|txt|webmanifest)$/i.test(pathname));
+}
+var webRoutePolicy = (req, res, next) => {
+  if (!["GET", "HEAD"].includes(req.method) || /^\/api(?:\/|$)/.test(req.path) || req.path === "/healthz") return next();
+  if (isHiddenLegacyRoute(req.path) || !isWebAssetPath(req.path) && routeRedirect(req.path)) {
+    res.setHeader("Cache-Control", "no-store");
+    res.redirect(302, HOME_ROUTE);
+    return;
+  }
+  next();
+};
+
 // server/_core/index.ts
 var __filename = fileURLToPath(import.meta.url);
 var __dirname = path2.dirname(__filename);
@@ -5461,6 +5561,7 @@ function createRestApp() {
   app.set("trust proxy", process.env.TRUST_PROXY_HOPS === "1" ? 1 : false);
   app.disable("x-powered-by");
   app.use(restCors);
+  app.use(webRoutePolicy);
   if (previewOnly) {
     app.use("/api", (req, res, next) => {
       const procedures = req.path.startsWith("/trpc/") ? req.path.slice(6).split(",") : [];
@@ -5716,6 +5817,10 @@ function createRestApp() {
           } catch (e) {
           }
         }
+      }
+      if (isWebAssetPath(req.path)) {
+        res.sendStatus(404);
+        return;
       }
       res.sendFile(path2.join(webDistPath, "index.html"));
     });
