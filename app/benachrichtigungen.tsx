@@ -5,8 +5,8 @@ import { DEFAULT_SETTINGS, NotificationSettings, loadSettings, saveSettings, has
 import { getNextExaktePhasen } from '@/lib/moon-phase';
 import { initWebPush, isPushEnabled, isWebPushSupported } from '@/lib/web-push-client';
 import { getApiBaseUrl } from '@/constants/oauth';
-const categories: { key: 'vollmondReminder' | 'neumondReminder' | 'jahreskreisReminder' | 'morgenimpuls'; label: string }[] = [
-  { key: 'vollmondReminder', label: 'Vollmond-Rituale' }, { key: 'neumondReminder', label: 'Neumond-Rituale' }, { key: 'jahreskreisReminder', label: 'Jahreskreisfeste' }, { key: 'morgenimpuls', label: 'Täglicher Morgenimpuls' },
+const categories: { key: 'vollmondReminder' | 'neumondReminder' | 'jahreskreisReminder'; label: string }[] = [
+  { key: 'vollmondReminder', label: 'Vollmond-Rituale' }, { key: 'neumondReminder', label: 'Neumond-Rituale' }, { key: 'jahreskreisReminder', label: 'Jahreskreisfeste' },
 ];
 export default function RemindersScreen() {
   const [settings, setSettings] = useState<NotificationSettings>(DEFAULT_SETTINGS);
@@ -32,7 +32,7 @@ export default function RemindersScreen() {
       if (!isWeb) { if (next.enabled) { await registerPushTokenWithServer(); await scheduleAllNotifications(); } else await cancelAllNotifications(); }
     } catch { setMessage('Die Einstellung konnte gerade nicht gespeichert werden. Bitte versuche es erneut.'); } finally { setBusy(false); }
   };
-  return <Page back><Section><Label>Nur auf deinen Wunsch</Label><Heading>Erinnerungen</Heading><Copy>Lass dich an deine Rituale erinnern.</Copy></Section>
+  return <Page back><Section><Label>Nur auf deinen Wunsch</Label><Heading>Erinnerungen</Heading><Copy>Lass dich an deine Rituale erinnern.</Copy><Copy>Dein Tagesimpuls kommt automatisch um 07:00 Uhr (Europe/Berlin), wenn Push-Nachrichten für dein Gerät aktiviert sind.</Copy></Section>
     <Section tone="rosa"><Heading style={{ fontSize: 27 }}>Benachrichtigungen</Heading><Copy>{permission ? 'Benachrichtigungen sind für dieses Gerät erlaubt.' : 'Du entscheidest, ob du Benachrichtigungen erhalten möchtest.'}</Copy>
       {isWeb ? <>{supported || preview ? <Button title={permission ? 'Benachrichtigungen sind aktiv' : 'Benachrichtigungen aktivieren'} disabled={busy || permission} onPress={() => { void update('enabled', true); }} /> : <Copy>Dieser Browser unterstützt Push-Nachrichten hier nicht. Auf dem iPhone öffnest du die installierte Web-App über den Home-Bildschirm.</Copy>}</> : <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><Copy>Ritual-Erinnerungen</Copy><Switch accessibilityLabel="Ritual-Erinnerungen" value={settings.enabled} onValueChange={value => { void update('enabled', value); }} trackColor={{ false: C.puder, true: C.bordeaux }} thumbColor={C.hell} disabled={busy} /></View>}
       {busy && <ActivityIndicator color={C.bordeaux} />}{!!message && <Copy>{message}</Copy>}

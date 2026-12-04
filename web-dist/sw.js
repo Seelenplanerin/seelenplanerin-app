@@ -3,10 +3,10 @@
  * - Push-Nachrichten empfangen und anzeigen
  * - Klick auf Notification öffnet Nachrichten-Screen mit Inhalt
  * - Basis-Caching für Offline-Nutzung
- * Version: 3 (Nachrichten-Screen Integration)
+ * Version: 4 (Tagesimpuls öffnet Heute)
  */
 
-const CACHE_NAME = "seelenplanerin-v3";
+const CACHE_NAME = "seelenplanerin-v4";
 const APP_URL = "https://www.app.dieseelenplanerin.de";
 
 // Install: Cache grundlegende Assets + sofort aktivieren
@@ -81,9 +81,11 @@ self.addEventListener("push", (event) => {
       title: data.title || "Die Seelenplanerin",
       body: data.body || "",
       url: data.url || APP_URL,
+      type: data.data?.type || data.type || "",
+      date: data.data?.date || "",
     },
     // Notification zusammenfassen wenn mehrere kommen
-    tag: "seelenplanerin-" + Date.now(),
+    tag: data.data?.type === "tagesimpuls" ? "seelenplanerin-impuls-" + data.data.date : "seelenplanerin-" + Date.now(),
     renotify: true,
     // Notification bleibt sichtbar bis der User sie antippt
     requireInteraction: true,
@@ -104,7 +106,9 @@ self.addEventListener("notificationclick", (event) => {
   const body = encodeURIComponent(notifData.body || "");
 
   // URL zum Nachrichten-Screen mit Titel und Text als Parameter
-  const targetUrl = APP_URL + "/nachrichten?title=" + title + "&body=" + body;
+  const targetUrl = notifData.type === "tagesimpuls" || notifData.type === "morgenimpuls"
+    ? new URL("/", self.location.origin).href
+    : APP_URL + "/nachrichten?title=" + title + "&body=" + body;
 
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {

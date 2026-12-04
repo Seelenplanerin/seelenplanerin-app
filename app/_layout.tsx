@@ -1,6 +1,6 @@
 import "@/global.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Stack } from "expo-router";
+import { Stack, router, useRootNavigationState } from "expo-router";
 import Head from "expo-router/head";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -21,7 +21,8 @@ import type { EdgeInsets, Metrics, Rect } from "react-native-safe-area-context";
 import { trpc, createTRPCClient } from "@/lib/trpc";
 import { initManusRuntime, subscribeSafeAreaInsets } from "@/lib/_core/manus-runtime";
 import { FavoritesProvider } from "@/lib/favorites-store";
-import { initNotificationHandler, setupAndroidChannel } from "@/lib/notifications";
+import { initNotificationHandler, setupAndroidChannel, cancelLegacyMorningImpulseNotifications } from "@/lib/notifications";
+import { setDailyImpulseNavigator } from "@/lib/impulse-notification-navigation";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { UpdatePrompt } from "@/components/update-prompt";
 import { RoutePolicyGuard } from "@/lib/route-policy-guard";
@@ -33,6 +34,16 @@ const DEFAULT_WEB_FRAME: Rect = { x: 0, y: 0, width: 0, height: 0 };
 export const unstable_settings = {
   anchor: "(tabs)",
 };
+
+function DailyImpulseNavigation() {
+  const navigation = useRootNavigationState();
+  useEffect(() => {
+    if (Platform.OS === 'web' || !navigation?.key) return;
+    setDailyImpulseNavigator(id => router.replace({ pathname: '/(tabs)', params: { impulse: id } }));
+    return () => setDailyImpulseNavigator(null);
+  }, [navigation?.key]);
+  return null;
+}
 
 export default function RootLayout() {
   const [fontsLoaded] = useFonts({
@@ -65,9 +76,11 @@ export default function RootLayout() {
 
   // Initialize notification handler + Push-Token registrieren
   useEffect(() => {
-    initNotificationHandler();
-    setupAndroidChannel();
+    const cleanup = initNotificationHandler();
+    void setupAndroidChannel();
+    void cancelLegacyMorningImpulseNotifications().catch(() => {});
     // Permission is requested only from Ich / Erinnerungen, never at startup.
+    return cleanup;
   }, []);
 
   const handleSafeAreaUpdate = useCallback((metrics: Metrics) => {
@@ -153,6 +166,7 @@ export default function RootLayout() {
             <Stack.Screen name="rituale/[slug]" options={{ presentation: "card" }} />
             <Stack.Screen name="impressum" options={{ presentation: "card" }} />
           </Stack>
+          <DailyImpulseNavigation />
           <StatusBar style="auto" />
           <UpdatePrompt />
           </FavoritesProvider>

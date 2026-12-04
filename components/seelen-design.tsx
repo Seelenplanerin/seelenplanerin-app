@@ -1,4 +1,4 @@
-import React, { ReactNode, useEffect, useState } from 'react';
+import React, { ReactNode, useEffect, useRef, useState } from 'react';
 import { Text, View, Pressable, StyleSheet, ScrollView, ImageSourcePropType, useWindowDimensions, TextStyle, ViewStyle, StyleProp } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -34,8 +34,10 @@ export const ds = StyleSheet.create({
   cardBack: { backgroundColor: C.rosa, borderWidth: 1, borderColor: C.gold, borderRadius: 12, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
 });
 
-export function Page({ children, back = false }: { children: ReactNode; back?: boolean }) {
-  return <ScreenContainer style={ds.page}><ScrollView style={ds.scroll} contentContainerStyle={ds.frame} keyboardShouldPersistTaps="handled">
+export function Page({ children, back = false, scrollResetKey }: { children: ReactNode; back?: boolean; scrollResetKey?: string }) {
+  const scroll = useRef<ScrollView>(null);
+  useEffect(() => { if (scrollResetKey) scroll.current?.scrollTo({ y: 0, animated: false }); }, [scrollResetKey]);
+  return <ScreenContainer style={ds.page}><ScrollView ref={scroll} style={ds.scroll} contentContainerStyle={ds.frame} keyboardShouldPersistTaps="handled">
     {back && <Pressable accessibilityRole="button" accessibilityLabel="Zurück" onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)')} style={ds.back}><Text style={ds.backText}>← Zurück</Text></Pressable>}
     {children}<View style={{ height: 28 }} />
   </ScrollView></ScreenContainer>;

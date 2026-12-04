@@ -319,6 +319,35 @@ export async function createPushMessage(data: InsertPushMessage) {
   });
 }
 
+/**
+ * Durable, atomic reservation for one daily impulse, shared by every process.
+ * Existing schema/migration: push_messages.id is a signed INT PRIMARY KEY;
+ * negative -YYYYMMDD IDs do not overlap ordinary positive AUTO_INCREMENT IDs.
+ * A plain INSERT (not SELECT-then-INSERT, INSERT IGNORE or an upsert) elects
+ * exactly one sender. Never delete/release this row after a transport failure:
+ * a timeout may mean a provider already accepted the notification. This favors
+ * at-most-once attempts over retrying and possibly sending the same day twice.
+ */
+export async function claimDailyImpulsePush(date: string, data: Omit<InsertPushMessage, "id">): Promise<number | null> {
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T12:00:00Z`) : new Date(NaN);
+  if (!Number.isFinite(parsed.getTime()) || parsed.getUTCFullYear() < 1 || parsed.toISOString().slice(0, 10) !== date) {
+    throw new Error("Ungültiges Tagesimpuls-Datum.");
+  }
+  const messageId = -Number(date.replace(/-/g, ""));
+  if (!Number.isSafeInteger(messageId) || messageId >= 0) throw new Error("Ungültiger Tagesimpuls-Claim.");
+  try {
+    // Intentionally no write-retry: an ambiguous DB failure must fail closed.
+    await getDbSync().insert(pushMessages).values({ ...data, id: messageId });
+    return messageId; // Do not use AUTO_INCREMENT insertId for explicit negative IDs.
+  } catch (error: unknown) {
+    const summary = databaseErrorSummary(error);
+    if (summary.code === "ER_DUP_ENTRY" || summary.errno === 1062) return null;
+    if (summary.retryableConnection) resetDb();
+    logSafeDatabaseFailure("Tagesimpuls-Claim fehlgeschlagen", error);
+    throw new Error("Tagesimpuls konnte nicht sicher reserviert werden.");
+  }
+}
+
 // ── Push Token Management ──
 
 export async function deactivatePushToken(token: string) {

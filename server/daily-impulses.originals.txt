@@ -1,0 +1,64 @@
+Das sind die 58 Impulse. Wenn du keine Datei anhängen willst, kopier diesen Block einfach direkt unter den Prompt für Manus, dann hat er alles in einer Nachricht. Die Liste liegt außerdem als Textdatei im Ordner „App-Impulse für Manus“ auf dem Schreibtisch.
+
+```text
+HIER SIND ALLE 58 TAGESIMPULSE (Datum: Satz | bei Einladungen Typ und Knopf-Link):
+
+05.12.2026 (Sa): In drei Tagen beginnen unsere Sperrnächte, und dieses Jahr darf gut verabschiedet werden.
+06.12.2026 (So): Wann hast du dir zuletzt selbst etwas in den Stiefel gelegt?
+07.12.2026 (Mo): Welcher Anfang aus deinem Januar ist liegen geblieben?
+08.12.2026 (Di): Auch die Anfänge, die du nicht zu Ende gegangen bist, haben dich hierher gebracht.
+09.12.2026 (Mi): Was hast du eingefroren, um weiterzumachen, und was davon darf jetzt auftauen?
+10.12.2026 (Do): Auch der kleinste Mut zählt, sogar der, den niemand gesehen hat.
+11.12.2026 (Fr): Wenn du dir für 2027 mehr Klarheit wünschst, schenk dir 30 Minuten nur für dich. | Einladung Seelenklang | Knopf: https://calendly.com/hallo-seelenplanerin/30min
+12.12.2026 (Sa): Was du dir von anderen wünschst, darfst du dir heute selbst schenken.
+13.12.2026 (So): Wo hast du dein Licht gedimmt, damit du niemanden störst?
+14.12.2026 (Mo): Wann warst du in diesem Jahr nicht nur müde, sondern wirklich ausgeruht?
+15.12.2026 (Di): Welche Rolle darfst du heute abstellen wie einen schweren Korb?
+16.12.2026 (Mi): Du hast in diesem Jahr mehr geerntet, als irgendjemand gesehen hat.
+17.12.2026 (Do): Gibt es noch einen Satz, den du in diesem Jahr nicht gesagt hast?
+18.12.2026 (Fr): Vielleicht darf der Traum, den du jedes Jahr vertagst, 2027 endlich Platz bekommen. | Einladung Seelenakademie | Knopf: https://calendly.com/hallo-seelenplanerin/30min
+19.12.2026 (Sa): Wenn dein 2026 ein Buch wäre, welcher Satz stünde auf der Rückseite?
+20.12.2026 (So): Heute musst du nichts loslassen und nichts aufschreiben, heute darfst du einfach sein.
+21.12.2026 (Mo): Ab morgen wird es jeden Tag ein kleines bisschen heller, auch in dir.
+22.12.2026 (Di): Du musst nicht immer funktionieren, um genug zu sein. | Einladung Seelenklang | Knopf: https://calendly.com/hallo-seelenplanerin/30min
+23.12.2026 (Mi): Welcher Wunsch begleitet dich schon lange, und du hast ihn noch nie aufgeschrieben?
+24.12.2026 (Do): Schreib deine Wünsche heute so, als wären sie schon wahr.
+25.12.2026 (Fr): Lass heute einen leeren Moment einfach leer.
+26.12.2026 (Sa): An welcher alten Version von dir hältst du noch fest?
+27.12.2026 (So): Welchen kleinen Samen möchtest du in deinem neuen Jahr pflanzen?
+28.12.2026 (Mo): Welche Stärke der Frauen vor dir trägst du in dir?
+29.12.2026 (Di): Wann hast du zuletzt „Hab dich lieb“ zu dir selbst gesagt?
+30.12.2026 (Mi): Deine Intuition ist leise, aber sie meldet sich jeden Tag.
+31.12.2026 (Do): Welchen großen Traum hast du dir bisher noch nicht erlaubt?
+01.01.2027 (Fr): Welches Wort gibst du deinem neuen Ich?
+02.01.2027 (Sa): Welche Erkenntnis aus diesen Nächten nimmst du heute in die Hand?
+03.01.2027 (So): Wie würdest du heute aufstehen, wenn dein Wunsch schon wahr wäre?
+04.01.2027 (Mo): Was möchtest du in einem Jahr über dieses Jahr sagen können?
+05.01.2027 (Di): Um deinen dreizehnten Wunsch kümmerst du dich selbst, weil du ihn dir wert bist.
+06.01.2027 (Mi): Vielleicht hat dein dreizehnter Wunsch mit deinem eigenen Weg zu tun. | Einladung Seelenakademie | Knopf: https://calendly.com/hallo-seelenplanerin/30min
+07.01.2027 (Do): Welcher kleine Schritt bringt dich diese Woche deinem Wunsch näher?
+08.01.2027 (Fr): Wann hat dich zuletzt jemand gehalten, so wie du alle anderen hältst? | Einladung Seelenklang | Knopf: https://calendly.com/hallo-seelenplanerin/30min
+09.01.2027 (Sa): Wie viel Raum hast du in deinen eigenen Wünschen?
+10.01.2027 (So): Du bist es dir wert, auch heute, auch ohne Grund.
+11.01.2027 (Mo): Du musst dich nicht kleiner machen, damit andere sich wohlfühlen.
+12.01.2027 (Di): Deine Ruhe findest du nicht in zwei blauen Haken.
+13.01.2027 (Mi): Dein Wert hängt nicht an deiner Liste.
+14.01.2027 (Do): Wozu hast du diese Woche Ja gesagt, obwohl du Nein gemeint hast?
+15.01.2027 (Fr): Du musst dein Business nicht allein sortieren. | Einladung Seelenakademie | Knopf: https://calendly.com/hallo-seelenplanerin/30min
+16.01.2027 (Sa): Verlustangst fühlt sich an wie Liebe, und trotzdem darfst du bei dir bleiben.
+17.01.2027 (So): Dein Bauch weiß es meistens zuerst.
+18.01.2027 (Mo): Eine Grenze ist keine Mauer, sondern eine Tür, an der du entscheidest.
+19.01.2027 (Di): Sag heute bei einer kleinen Sache, was du wirklich möchtest.
+20.01.2027 (Mi): Wo wartest du noch auf eine Erlaubnis, die du dir selbst geben kannst?
+21.01.2027 (Do): Atme dreimal, bevor du heute Ja sagst.
+22.01.2027 (Fr): Tief drinnen weißt du längst, worum es eigentlich geht. | Einladung Seelenklang | Knopf: https://calendly.com/hallo-seelenplanerin/30min
+23.01.2027 (Sa): Bei wem gibst du mehr, als zurückkommt?
+24.01.2027 (So): Ruhe musst du dir nicht verdienen.
+25.01.2027 (Mo): Was zu dir gehört, musst du nicht festhalten.
+26.01.2027 (Di): Ich hab dich lieb, und ich entscheide selbst, wie oft ich anrufe.
+27.01.2027 (Mi): Schreib deine Idee heute auf, ohne „nur“ und ohne „vielleicht“.
+28.01.2027 (Do): Ich behalte nur, was zu mir gehört.
+29.01.2027 (Fr): Aus deinen vielen Ideen darf ein roter Faden werden. | Einladung Seelenakademie | Knopf: https://calendly.com/hallo-seelenplanerin/30min
+30.01.2027 (Sa): Du bist nicht zu viel, und du warst immer genug.
+31.01.2027 (So): Wann hast du dich in diesem Januar ganz bei dir gefühlt?
+```

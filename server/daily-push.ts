@@ -4,152 +4,128 @@
  * an alle registrierten Geräte.
  */
 
-import { getAllActivePushTokens, createPushMessage, updatePushMessage, deactivatePushToken, checkIfPushSentToday } from "./db";
+import { getAllActivePushTokens, createPushMessage, updatePushMessage, deactivatePushToken, claimDailyImpulsePush } from "./db";
 import { sendPortaltagPush } from "./portaltage";
 import { sendWebPushToAll } from "./web-push";
 import { sendMoonRitualPush } from "./moon-rituals";
 import { RAUHNAECHTE_PROGRAM, getProgramDay, getProgramYear } from "../lib/raunaechte-program";
 import { getRaunaechteDay } from "../lib/raunaechte-data";
+import { getDailyImpulse, getBerlinDateKey, DAILY_IMPULSE_PUSH_TITLE, DAILY_IMPULSE_FIRST_DATE, DAILY_IMPULSE_MORNING_HOUR } from "../shared/daily-impulses";
 
-// Die gleichen Impulse wie in der App (app/(tabs)/index.tsx)
-const IMPULSE = [
-  "Du bist genug. Genau so wie du bist, in diesem Moment.",
-  "Vertraue dem Prozess. Alles entfaltet sich im richtigen Tempo.",
-  "Deine Intuition ist dein stärkster Kompass. Höre auf sie.",
-  "Heute darfst du sanft mit dir sein. Du musst nichts beweisen.",
-  "Jeder Atemzug ist ein Neuanfang. Atme tief und beginne.",
-  "Du trägst Licht in dir. Lass es leuchten.",
-  "Was du aussendest, kehrt zu dir zurück. Wähle Liebe.",
-  "Deine Wurzeln geben dir Halt. Deine Flügel geben dir Freiheit.",
-  "Heute ist ein guter Tag, um dankbar zu sein.",
-  "Du bist auf dem richtigen Weg. Vertraue dir selbst.",
-  "Deine Seele weiß den Weg. Höre ihr zu.",
-  "Grenzen setzen ist ein Akt der Selbstliebe.",
-  "Wachstum geschieht oft im Stillen. Sei geduldig mit dir.",
-  "Du verdienst alles Gute, das das Leben zu bieten hat.",
-  "Lass los was dich schwer macht. Du darfst leicht sein.",
-  "Deine Energie ist kostbar. Schütze sie liebevoll.",
-  "Heute darfst du fühlen was du fühlst. Alles ist erlaubt.",
-  "Du bist verbunden mit allem was ist. Du bist nie allein.",
-  "Deine Geschichte ist wertvoll. Teile sie wenn du bereit bist.",
-  "Jeder Tag trägt ein Geschenk in sich. Öffne die Augen dafür.",
-  "Du bist stärker als du denkst und schöner als du glaubst.",
-  "Vertrauen ist die höchste Form des Mutes.",
-  "Dein Herz kennt die Antworten. Frage es.",
-  "Heute darfst du einfach sein. Ohne Leistung, ohne Druck.",
-  "Du bist ein Wunder des Lebens. Vergiss das nie.",
-  "Was du liebst, liebt dich zurück.",
-  "Deine Seele hat einen Plan. Vertraue ihm.",
-  "Heute ist ein guter Tag, um dir selbst zu vergeben.",
-  "Du bist im Fluss des Lebens. Lass dich tragen.",
-  "Deine Präsenz ist ein Geschenk an die Welt.",
-];
+const berlinClock = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+function getBerlinHour(now: Date): number {
+  return Number(berlinClock.formatToParts(now).find(part => part.type === "hour")!.value);
+}
 
-/**
- * Gibt den Tagesimpuls für das aktuelle Datum zurück.
- * Gleiche Logik wie in der App: Tag + Datum als Index.
- */
-function getTagesimpuls(): string {
-  const now = new Date();
-  const day = now.getDay() + now.getDate();
-  return IMPULSE[day % IMPULSE.length];
+/** Identical original sentence and home deep link for both transport channels. */
+export function getDailyImpulsePushPayload(now: Date) {
+  const impulse = getDailyImpulse(now);
+  return {
+    title: DAILY_IMPULSE_PUSH_TITLE,
+    body: impulse.impulse,
+    url: "/",
+    data: { type: "tagesimpuls", date: impulse.date, url: "/", route: "/(tabs)", screen: "home" },
+  };
 }
 
 /**
- * Sendet den Tagesimpuls als Push-Benachrichtigung an alle registrierten Geräte.
- * Prüft vorher in der DB ob heute schon ein Tagesimpuls gesendet wurde (Duplikat-Schutz).
+ * Reserve one day's attempt before sending to either provider. The primary-key
+ * claim survives restarts/parallel workers, including invitation days. Keep the
+ * claim even after provider timeouts or an interrupted process: at-most-once
+ * attempts avoid duplicates, but a failed/interrupted attempt may not deliver.
+ * This guard also applies to the existing manual endpoint: never before the
+ * first date or before 07:00 Berlin; there is no immediate/test send on startup.
  */
 export async function sendDailyImpulsPush(): Promise<void> {
-  console.log("[daily-push] Starte tägliche Tagesimpuls-Push...");
+  const now = new Date();
+  const date = getBerlinDateKey(now);
+  if (date < DAILY_IMPULSE_FIRST_DATE || getBerlinHour(now) < DAILY_IMPULSE_MORNING_HOUR) return;
 
   try {
-    // Duplikat-Schutz: Prüfe ob heute schon ein Tagesimpuls gesendet wurde
-    const alreadySentToday = await checkIfPushSentToday("Tagesimpuls");
-    if (alreadySentToday) {
-      console.log("[daily-push] Tagesimpuls wurde heute bereits gesendet. Überspringe.");
-      return;
-    }
-
-    const tokens = await getAllActivePushTokens();
-    if (!tokens || tokens.length === 0) {
-      console.log("[daily-push] Keine registrierten Push-Tokens gefunden. Überspringe.");
-      return;
-    }
-
-    const impuls = getTagesimpuls();
-    console.log(`[daily-push] Tagesimpuls: "${impuls.substring(0, 50)}..." → ${tokens.length} Geräte`);
-
-    // Auch an Web-Push-Subscriber senden
-    sendWebPushToAll({ title: "✨ Dein Tagesimpuls", body: impuls, data: { type: "tagesimpuls" } })
-      .then(r => console.log(`[daily-push] Web-Push: ${r.sent} gesendet, ${r.failed} fehlgeschlagen`))
-      .catch(e => console.error("[daily-push] Web-Push Fehler:", e));
-
-    // Push-Nachricht in DB speichern
-    const messageId = await createPushMessage({
-      title: "✨ Dein Tagesimpuls",
-      body: impuls,
-      data: JSON.stringify({ type: "tagesimpuls" }),
+    const payload = getDailyImpulsePushPayload(now);
+    const messageId = await claimDailyImpulsePush(date, {
+      title: payload.title,
+      body: payload.body,
+      data: JSON.stringify(payload.data),
     });
-
-    // Expo Push API: max 100 pro Request
-    const tokenStrings = tokens.map((t: any) => t.token);
-    const chunks: string[][] = [];
-    for (let i = 0; i < tokenStrings.length; i += 100) {
-      chunks.push(tokenStrings.slice(i, i + 100));
+    if (messageId === null) {
+      console.log(`[daily-push] Tagesimpuls ${date} bereits reserviert. Überspringe.`);
+      return;
     }
 
     let sentSuccess = 0;
     let sentFailed = 0;
 
-    for (const chunk of chunks) {
+    // Web subscriptions are independent of native tokens, including web-only use.
+    try {
+      const webResult = await sendWebPushToAll(payload);
+      sentSuccess += webResult.sent;
+      sentFailed += webResult.failed;
+      console.log(`[daily-push] Web-Push: ${webResult.sent} gesendet, ${webResult.failed} fehlgeschlagen`);
+    } catch {
+      // Unknown number of accepted messages; never release the claim or retry.
+      console.error("[daily-push] Web-Transport fehlgeschlagen; Tagesclaim bleibt bestehen.");
+    }
+
+    let tokenStrings: string[] = [];
+    try {
+      const tokens = await getAllActivePushTokens();
+      tokenStrings = (tokens || []).map((token: { token: string }) => token.token);
+    } catch {
+      console.error("[daily-push] Native Empfänger nicht verfügbar; Tagesclaim bleibt bestehen.");
+    }
+
+    // Expo Push API: max 100 per request, one attempt per chunk, no retries.
+    for (let start = 0; start < tokenStrings.length; start += 100) {
+      const chunk = tokenStrings.slice(start, start + 100);
       try {
         const messages = chunk.map(token => ({
           to: token,
           sound: "default" as const,
-          title: "✨ Dein Tagesimpuls",
-          body: impuls,
-          data: { type: "tagesimpuls" },
+          title: payload.title,
+          body: payload.body,
+          data: payload.data,
         }));
-
         const response = await fetch("https://exp.host/--/api/v2/push/send", {
           method: "POST",
-          headers: {
-            "Accept": "application/json",
-            "Content-Type": "application/json",
-          },
+          headers: { "Accept": "application/json", "Content-Type": "application/json" },
           body: JSON.stringify(messages),
         });
-
-        if (response.ok) {
-          const result = await response.json();
-          const data = result.data || [];
-          for (let i = 0; i < data.length; i++) {
-            if (data[i].status === "ok") {
-              sentSuccess++;
-            } else {
-              sentFailed++;
-              // Deaktiviere ungültige Tokens
-              if (data[i].details?.error === "DeviceNotRegistered") {
+        if (!response.ok) {
+          sentFailed += chunk.length;
+          console.error(`[daily-push] Expo Push API Fehler: ${response.status}; kein erneuter Versand.`);
+          continue;
+        }
+        const result = await response.json();
+        const tickets = Array.isArray(result.data) ? result.data : [];
+        for (let i = 0; i < chunk.length; i++) {
+          if (tickets[i]?.status === "ok") {
+            sentSuccess++;
+          } else {
+            sentFailed++;
+            if (tickets[i]?.details?.error === "DeviceNotRegistered") {
+              try {
                 await deactivatePushToken(chunk[i]);
-                console.log(`[daily-push] Token deaktiviert (nicht registriert): ${chunk[i].substring(0, 20)}...`);
+                // Never log any token, token fragment or raw provider/DB error.
+                console.log("[daily-push] Nicht registriertes Gerät deaktiviert.");
+              } catch {
+                console.error("[daily-push] Gerät konnte nicht deaktiviert werden.");
               }
             }
           }
-        } else {
-          sentFailed += chunk.length;
-          console.error(`[daily-push] Expo Push API Fehler: ${response.status}`);
         }
-      } catch (err) {
+      } catch {
         sentFailed += chunk.length;
-        console.error("[daily-push] Chunk-Fehler:", err);
+        console.error("[daily-push] Native Transport fehlgeschlagen; Tagesclaim bleibt bestehen.");
       }
     }
 
-    // DB-Eintrag aktualisieren
     await updatePushMessage(messageId, { sentSuccess, sentFailed });
-    console.log(`[daily-push] Fertig: ${sentSuccess} erfolgreich, ${sentFailed} fehlgeschlagen`);
-  } catch (err) {
-    console.error("[daily-push] Kritischer Fehler:", err);
+    console.log(`[daily-push] ${date}: ${sentSuccess} erfolgreich, ${sentFailed} fehlgeschlagen`);
+  } catch {
+    console.error("[daily-push] Tagesimpuls nicht sicher abgeschlossen; kein erneuter Transportversuch.");
   }
 }
 
@@ -240,20 +216,22 @@ export function startDailyPushCron(): void {
   let lastPortaltagDate = "";
   let lastRaunaechteDate = "";
 
-  // Prüfe jede Minute
+  // Existing application-owned Render timer; no new scheduler or startup send.
   setInterval(() => {
     const now = new Date();
-    // Konvertiere zu Berlin-Zeit
+    // Konvertiere zu Berlin-Zeit (bestehende Abendzweige unverändert).
     const berlinTime = new Date(now.toLocaleString("en-US", { timeZone: "Europe/Berlin" }));
     const hour = berlinTime.getHours();
     const minute = berlinTime.getMinutes();
     const dateStr = berlinTime.toISOString().split("T")[0]; // YYYY-MM-DD
 
-    // Um 7:00 Uhr: Tagesimpuls senden
-    if (hour === 7 && minute === 0 && lastImpulsDate !== dateStr) {
-      lastImpulsDate = dateStr;
-      sendDailyImpulsPush().catch(err => {
-        console.error("[daily-push] Fehler beim Senden:", err);
+    const impulseDate = getBerlinDateKey(now);
+    // Normal morning send at 07:00; after a restart catch up on this day only.
+    // The durable claim, not this local optimization, elects the sole sender.
+    if (impulseDate >= DAILY_IMPULSE_FIRST_DATE && getBerlinHour(now) >= DAILY_IMPULSE_MORNING_HOUR && lastImpulsDate !== impulseDate) {
+      lastImpulsDate = impulseDate;
+      sendDailyImpulsPush().catch(() => {
+        console.error("[daily-push] Fehler beim Tagesimpuls; Tagesclaim wird nicht freigegeben.");
       });
     }
 

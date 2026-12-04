@@ -15,6 +15,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getApiBaseUrl } from "@/constants/oauth";
 import { findFirstOwnedSeelenplanerinUrl } from "@/lib/link-security";
 import { openSeelenplanerinUrl } from "@/lib/open-owned-url";
+import { isDailyImpulseNotification, queueDailyImpulseNavigation } from "./impulse-notification-navigation";
 
 // Lazy-load expo-notifications to avoid crash on web
 let Notifications: typeof import("expo-notifications") | null = null;
@@ -33,56 +34,60 @@ async function getNotifications() {
 // ── Notification Handler (Foreground) ──
 
 export function initNotificationHandler() {
-  if (Platform.OS === "web") return;
+  if (Platform.OS === "web") return () => {};
+  let disposed = false;
+  let received: { remove(): void } | undefined;
+  let responseListener: { remove(): void } | undefined;
   getNotifications().then((N) => {
-    if (!N) return;
+    if (!N || disposed) return;
     N.setNotificationHandler({
       handleNotification: async () => ({
-        shouldShowAlert: true,
-        shouldPlaySound: true,
-        shouldSetBadge: true,
-        shouldShowBanner: true,
-        shouldShowList: true,
+        shouldShowAlert: true, shouldPlaySound: true, shouldSetBadge: true,
+        shouldShowBanner: true, shouldShowList: true,
       }),
     });
-    // Foreground-Listener: Speichere JEDE eingehende Nachricht automatisch
-    N.addNotificationReceivedListener((notification) => {
+    received = N.addNotificationReceivedListener((notification) => {
+      // Daily impulses remain today's text on Home; never create an impulse archive.
+      if (isDailyImpulseNotification(notification.request.content.data)) return;
       const title = notification.request.content.title || "Die Seelenplanerin";
       const body = notification.request.content.body || "";
-      if (body) {
-        // Dynamisch importieren um zirkuläre Abhängigkeiten zu vermeiden
-        import("@/app/nachrichten").then(({ saveNachricht }) => {
-          saveNachricht(title, body);
-        }).catch(() => {});
-      }
+      if (body) import("@/app/nachrichten").then(({ saveNachricht }) => { saveNachricht(title, body); }).catch(() => {});
     });
-
-    // Response-Listener: Wenn Nutzerin auf die Notification tippt
-    N.addNotificationResponseReceivedListener((response) => {
-      // Nachricht-Inhalt extrahieren
-      const notification = response.notification;
-      const title = notification.request.content.title || "Die Seelenplanerin";
-      const body = notification.request.content.body || "";
-
-      // Nur Links der verifizierten eigenen Domain direkt öffnen.
+    const dailyResponse = (response: import("expo-notifications").NotificationResponse): boolean => {
+      if (!isDailyImpulseNotification(response.notification.request.content.data)) return false;
+      const id = response.notification.request.identifier + ":" + response.actionIdentifier;
+      queueDailyImpulseNavigation(id, () => { void N.clearLastNotificationResponseAsync().catch(() => {}); });
+      return true;
+    };
+    responseListener = N.addNotificationResponseReceivedListener((response) => {
+      if (dailyResponse(response)) return;
+      const content = response.notification.request.content;
+      const title = content.title || "Die Seelenplanerin";
+      const body = content.body || "";
       const ownedUrl = findFirstOwnedSeelenplanerinUrl(body);
-      if (ownedUrl) {
-        void openSeelenplanerinUrl(ownedUrl);
-      }
-
-      // Auch zur Nachrichten-Detail-Ansicht navigieren
+      if (ownedUrl) void openSeelenplanerinUrl(ownedUrl);
       try {
         const { router } = require("expo-router");
-        router.push({
-          pathname: "/nachrichten",
-          params: { title, body },
-        });
-      } catch (e) {
-        // Falls Router noch nicht bereit ist, ignorieren
-        console.log("[Notifications] Router nicht bereit:", e);
-      }
+        router.push({ pathname: "/nachrichten", params: { title, body } });
+      } catch (e) { console.log("[Notifications] Router nicht bereit:", e); }
     });
-  });
+    // A cold-start tap can arrive before the root navigator is mounted.
+    void N.getLastNotificationResponseAsync().then(response => {
+      if (response && !disposed) dailyResponse(response);
+    }).catch(() => {});
+  }).catch(() => {});
+  return () => { disposed = true; received?.remove(); responseListener?.remove(); };
+}
+
+/** Only migrate obsolete local morning reminders, preserving all ritual reminders. */
+export async function cancelLegacyMorningImpulseNotifications(): Promise<void> {
+  if (Platform.OS === "web") return;
+  const N = await getNotifications();
+  if (!N) return;
+  const requests = await N.getAllScheduledNotificationsAsync();
+  for (const request of requests) {
+    if (request.content.data?.type === "morgenimpuls") await N.cancelScheduledNotificationAsync(request.identifier);
+  }
 }
 
 // ── Android Channel ──
@@ -389,25 +394,7 @@ export async function scheduleAllNotifications(): Promise<number> {
     }
   }
 
-  // Morgenimpuls (täglich)
-  if (settings.morgenimpuls) {
-    try {
-      await N.scheduleNotificationAsync({
-        content: {
-          title: "Guten Morgen, Seelenkind ✨",
-          body: "Dein täglicher Tagesimpuls wartet auf dich.",
-          data: { type: "morgenimpuls" },
-        },
-        trigger: {
-          type: "daily" as any,
-          hour: settings.morgenimpulsZeit.hour,
-          minute: settings.morgenimpulsZeit.minute,
-          repeats: true,
-        },
-      });
-      scheduled++;
-    } catch {}
-  }
+  // The server sends exactly one dated morning impulse; no second local repeat.
 
   return scheduled;
 }

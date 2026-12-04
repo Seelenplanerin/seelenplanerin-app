@@ -57,8 +57,12 @@ describe("REST inventory is closed by default", () => {
     for (const method of ["GET", "POST"]) expect((await request(server, method, path, { Authorization: `Bearer ${issueRauhAdminToken()}` })).status).toBe(410);
     for (const effect of Object.values(effects)) expect(effect).not.toHaveBeenCalled();
   });
-  it("rejects unknown and method-confused API paths", async () => {
-    for (const path of ["/api/new-admin-command", "/api/seelenjournal/admin/new-export", "/api/auth/unknown", "/api/get-upload-url", "/API/web-push/count", "/api/app/%2e%2e/%2e%2e/package.json"]) expect((await request(server, "GET", path)).status).toBe(404);
+  it("rejects unknown API paths and redirects uppercase web lookalikes", async () => {
+    for (const path of ["/api/new-admin-command", "/api/seelenjournal/admin/new-export", "/api/auth/unknown", "/api/get-upload-url", "/api/app/%2e%2e/%2e%2e/package.json"]) expect((await request(server, "GET", path)).status).toBe(404);
+    const uppercase = await request(server, "GET", "/API/web-push/count");
+    expect(uppercase.status).toBe(302);
+    expect(uppercase.headers.location).toBe("/");
+    expect(uppercase.headers["cache-control"]).toBe("no-store");
     expect(restRouteClass("POST", "/api/health")).toBe("unknown");
     for (const effect of Object.values(effects)) expect(effect).not.toHaveBeenCalled();
   });
