@@ -42,4 +42,12 @@ describe('Originaltext als echte App-Komponente', () => {
     const html = renderToStaticMarkup(DailyImpulseCard({ impulse: getDailyImpulse(new Date('2026-12-18T12:00:00Z')) }));
     expect(html).toContain('Seelenakademie'); expect(html).toContain('Klarheitsgespräch buchen');
   });
+  it('bleibt kompakt ohne erzwungene Kartenhöhe und mit gut bedienbarem Buchungsknopf', () => {
+    const tree = DailyImpulseCard({ impulse: getDailyImpulse(new Date('2026-12-11T06:00:00Z')) });
+    expect(tree.props.children.props.children[1].props.style.minHeight).toBeUndefined();
+    const sentence = nodes(tree).find(x => x.props?.testID === 'daily-impulse-sentence');
+    expect(sentence.props.style.fontSize).toBe(23);
+    const button = nodes(tree).find(x => x.props?.testID === 'daily-impulse-booking');
+    expect(button.props.style({ pressed: false })[0].minHeight).toBeGreaterThanOrEqual(44);
+  });
 });
