@@ -27,12 +27,14 @@ describe('Originalsatz ohne Kartenoptik nach letztem Nutzerwunsch', () => {
     expect(buttons).toHaveLength(1);buttons[0].props.onPress();
     expect(actions.open).toHaveBeenCalledWith('https://calendly.com/hallo-seelenplanerin/30min');
   });
-  it('13.01.: zeigt nur den Satz, ohne Karte, Datum, Label, Signatur oder Link', () => {
+  it('13.01.: zeigt die kleine Überschrift und den Satz, ohne Karte, Datum, Signatur oder Link', () => {
     const tree = DailyImpulseCard({ impulse: getDailyImpulse(new Date('2027-01-13T12:00:00Z')) });const html = renderToStaticMarkup(tree);
     expect(html).toContain('Dein Wert hängt nicht an deiner Liste.');
+    expect(html).toContain('Dein Impuls für heute');
+    expect(nodes(tree).filter(x => x.props?.testID === 'daily-impulse-label')).toHaveLength(1);
     expect(nodes(tree).filter(x => x.props?.testID === 'daily-impulse-sentence')).toHaveLength(1);
     expect(nodes(tree).filter(x => x.props?.testID === 'daily-impulse-booking')).toHaveLength(0);
-    for (const item of ['<svg','<img','<a','daily-impulse-date','daily-impulse-signature','Dein Impuls','Lara ','border','background']) expect(html).not.toContain(item);
+    for (const item of ['<svg','<img','<a','daily-impulse-date','daily-impulse-signature','Lara ','border','background']) expect(html).not.toContain(item);
   });
   it('Seelenakademie-Einladungen behalten den Originalsatz und Buchungsknopf ohne Dekoration', () => {
     const impulse = getDailyImpulse(new Date('2026-12-18T12:00:00Z'));const html = renderToStaticMarkup(DailyImpulseCard({ impulse }));
